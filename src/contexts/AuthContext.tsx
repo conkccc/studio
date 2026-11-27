@@ -5,7 +5,7 @@ import type { User as FirebaseUser } from 'firebase/auth';
 import { GoogleAuthProvider, onIdTokenChanged, signInWithPopup, signOut as firebaseSignOut } from 'firebase/auth';
 import { getClientAuth, firebaseConfigurationError } from '@/lib/firebase';
 import { useRouter, usePathname } from 'next/navigation';
-import { clearServerSession, establishServerSession } from '@/lib/auth/client-session';
+import { clearServerSession, establishServerSession, reusableServerSession } from '@/lib/auth/client-session';
 import type { User } from '@/lib/types';
 import { clearAppData, setAppDataUser } from '@/lib/app-query-client';
 
@@ -52,6 +52,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!user || user.uid !== lastVerifiedUid) setLoading(true);
       try {
         if (user) {
+          // The server already verified a session for this account while rendering
+          // the page: reuse it instead of creating a new cookie on every page load.
+          const reusable = reusableServerSession(user.uid);
+          if (reusable) {
+            setAppDataUser(reusable.profile);
+            setCurrentUser(user);
+            setAppUser(reusable.profile);
+            lastVerifiedUid = user.uid;
+            if (reusable.needsRefresh) {
+              void establishServerSession(user).then(profile => {
+                if (active && eventRevision === revision) setAppUser(profile);
+              }).catch(() => { /* The current cookie stays valid until it expires. */ });
+            }
+            return;
+          }
           const profile = await establishServerSession(user);
           if (!active || eventRevision !== revision) return;
           setAppDataUser(profile);

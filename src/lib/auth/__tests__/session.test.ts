@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cookies } from 'next/headers';
 import { getAdminAuth } from '../../firebase-admin';
-import { getAuthenticatedUserId } from '../session';
+import { getAuthenticatedUserId, getVerifiedSession } from '../session';
 
 vi.mock('server-only', () => ({}));
 // Next uses React's server build, which provides cache; Vitest uses React 18's
@@ -35,5 +35,10 @@ describe('verified server session', () => {
     vi.mocked(cookies).mockResolvedValue({ get: () => undefined } as never);
     expect(await getAuthenticatedUserId()).toBeNull();
     expect(verifySessionCookie).not.toHaveBeenCalled();
+  });
+
+  it('exposes when the verified cookie was issued', async () => {
+    verifySessionCookie.mockResolvedValue({ uid: 'verified-user', iat: 1_700_000_000 });
+    expect(await getVerifiedSession()).toEqual({ uid: 'verified-user', issuedAtMs: 1_700_000_000_000 });
   });
 });

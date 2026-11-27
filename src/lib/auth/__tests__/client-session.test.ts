@@ -66,3 +66,44 @@ describe('session write ordering', () => {
     expect(writes).toEqual(['POST', 'DELETE']);
   });
 });
+
+describe('reusing the server-verified session', () => {
+  const seed = (id: string, issuedAtMs: number) => ({ profile: { id, name: 'n', email: null, role: 'user' as const, createdAt: '2026-10-05T00:00:00Z' }, issuedAtMs });
+
+  it('reuses the session the server verified for the same account without any request', async () => {
+    const { rememberServerSession, reusableServerSession } = await import('../client-session');
+    rememberServerSession(seed('a', 1_000));
+    const reusable = reusableServerSession('a', 2_000);
+    expect(reusable?.profile.id).toBe('a');
+    expect(reusable?.profile.createdAt).toBeInstanceOf(Date);
+    expect(reusable?.needsRefresh).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('does not reuse a session that belongs to another account', async () => {
+    const { rememberServerSession, reusableServerSession } = await import('../client-session');
+    rememberServerSession(seed('a', 1_000));
+    expect(reusableServerSession('b', 2_000)).toBeUndefined();
+  });
+
+  it('asks for a background refresh once the cookie is a day old', async () => {
+    const { rememberServerSession, reusableServerSession, SESSION_REFRESH_AFTER_MS } = await import('../client-session');
+    rememberServerSession(seed('a', 0));
+    expect(reusableServerSession('a', SESSION_REFRESH_AFTER_MS + 1)?.needsRefresh).toBe(true);
+  });
+
+  it('forgets the verified session on logout', async () => {
+    fetchMock.mockImplementation(async (url: string) => url.endsWith('/csrf') ? csrf() : new Response('{}'));
+    const { rememberServerSession, reusableServerSession, clearServerSession } = await import('../client-session');
+    rememberServerSession(seed('a', 1_000));
+    await clearServerSession();
+    expect(reusableServerSession('a')).toBeUndefined();
+  });
+
+  it('records a newly created session so later token refreshes reuse it', async () => {
+    fetchMock.mockImplementation(async (url: string) => url.endsWith('/csrf') ? csrf() : profile('a'));
+    const { establishServerSession, reusableServerSession } = await import('../client-session');
+    await establishServerSession(user('a'));
+    expect(reusableServerSession('a')?.needsRefresh).toBe(false);
+  });
+});
