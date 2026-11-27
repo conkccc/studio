@@ -9,6 +9,7 @@ import { meetingInputSchema } from '../meeting-schema';
 import { ensureUserPermission } from './permissions';
 import { ensureMeetingAccess, ensureGroupAccess, accessibleGroupIds } from '../services/access';
 import { meetingForDisplay } from '../participant-names';
+import { removeParticipantsFromExpenses } from '../expense-participants';
 
 const errorText = (error: unknown) => error instanceof Error ? error.message : '모임 처리 중 오류가 발생했습니다.';
 const listInput = z.object({
@@ -88,15 +89,24 @@ export async function updateMeetingAction(id: string, payload: Partial<Omit<Meet
     const data = parsed.data;
     data.reserveFundCoverAll = data.useReserveFund && !data.isTemporary && data.reserveFundCoverAll;
     const existingExpenses = await getExpensesByMeetingId(id);
-    const oldIds = access.meeting.isTemporary ? (access.meeting.temporaryParticipants || []).map(p => p.id || p.name) : access.meeting.participantIds || [];
-    const newIds = data.isTemporary ? (data.temporaryParticipants || []).map(p => p.id || p.name) : data.participantIds;
-    const financialReferences = new Set(existingExpenses.flatMap(expense => [expense.paidById,
-      ...(expense.splitAmongIds || []), ...(expense.customSplits || []).map(split => split.friendId)]));
-    const recordedRoster = existingExpenses.length && !data.isTemporary ? await getMeetingFriends(access.meeting, existingExpenses) : [];
-    const protectedParticipants = new Set(data.isTemporary ? oldIds : recordedRoster.map(friend => friend.id));
-    if (existingExpenses.length && (oldIds.some(value => !newIds.includes(value) && (financialReferences.has(value) || protectedParticipants.has(value))) || (!data.isTemporary && access.meeting.groupId !== data.groupId))) {
-      return { success: false, error: '지출이 등록된 참여자를 제거하거나 그룹을 바꿀 수 없습니다. 해당 지출을 먼저 수정해주세요.' };
+    if (existingExpenses.length && !data.isTemporary && !access.meeting.isTemporary && access.meeting.groupId !== data.groupId) {
+      return { success: false, error: '지출이 등록된 모임은 그룹을 바꿀 수 없습니다. 지출을 먼저 삭제해주세요.' };
     }
+    const oldParticipants = access.meeting.isTemporary
+      ? (access.meeting.temporaryParticipants || []).map(p => ({ ref: p.id || p.name, name: p.name }))
+      : (access.meeting.participantIds || []).map(ref => ({ ref, name: access.meeting.participantSnapshot?.find(person => person.id === ref)?.name }));
+    const oldIds = oldParticipants.map(p => p.ref);
+    const newIds = data.isTemporary ? (data.temporaryParticipants || []).map(p => p.id || p.name) : data.participantIds;
+    const removedParticipants = oldParticipants.filter(p => !newIds.includes(p.ref));
+    const removedRefs = new Set(removedParticipants.map(p => p.ref));
+    if (data.isTemporary) {
+      // Old temporary expenses may still reference people by name.
+      const remainingNames = new Set((data.temporaryParticipants || []).map(p => p.name));
+      removedParticipants.forEach(p => { if (p.name && !remainingNames.has(p.name)) removedRefs.add(p.name); });
+    }
+    const removal = removeParticipantsFromExpenses(existingExpenses, removedRefs,
+      ref => removedParticipants.find(p => p.ref === ref || p.name === ref)?.name || '제거한 참여자');
+    if (!removal.success) return removal;
     let participantSnapshot = access.meeting.participantSnapshot;
     if (!data.isTemporary) {
       const group = await ensureGroupAccess(data.groupId, access.user.id);
@@ -108,7 +118,7 @@ export async function updateMeetingAction(id: string, payload: Partial<Omit<Meet
       const oldSnapshots = new Map((participantSnapshot || []).map(person => [person.id, person]));
       participantSnapshot = friends.map(friend => oldSnapshots.get(friend.id) || { id: friend.id, name: friend.name, ...(friend.description ? { description: friend.description } : {}) });
     }
-    const meeting = await updateMeeting(id, { ...data, participantSnapshot }, access.meeting.revision || 0);
+    const meeting = await updateMeeting(id, { ...data, participantSnapshot }, access.meeting.revision || 0, removal.updates);
     revalidatePath('/meetings'); revalidatePath('/'); revalidatePath(`/meetings/${id}`);
     return { success: true, meeting };
   } catch (error) { return { success: false, error: errorText(error) }; }

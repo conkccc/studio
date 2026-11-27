@@ -8,6 +8,7 @@ import { matchesMeetingFilters, compareMeetings, type MeetingFilters } from '../
 import type { SettlementSnapshot } from '../settlement';
 import { getMeetingParticipantIds } from '../settlement';
 import { validateExpenseInput } from '../expense-schema';
+import type { ExpenseParticipantUpdate } from '../expense-participants';
 import { isUnresolvedParticipantName, meetingForDisplay, meetingReferenceIds, recordedParticipantName } from '../participant-names';
 
 export const MEETINGS_COLLECTION = 'meetings';
@@ -156,14 +157,21 @@ export async function addMeeting(data: Partial<Omit<Meeting, 'id' | 'createdAt'>
   });
   return documentData<Meeting>(await ref.get())!;
 }
-export async function updateMeeting(id: string, updates: Partial<Omit<Meeting, 'id' | 'createdAt'>>, expectedRevision?: number): Promise<Meeting | null> {
+export async function updateMeeting(id: string, updates: Partial<Omit<Meeting, 'id' | 'createdAt'>>, expectedRevision?: number,
+  expenseUpdates: ExpenseParticipantUpdate[] = []): Promise<Meeting | null> {
   const ref = database().collection(MEETINGS_COLLECTION).doc(id);
+  if (expenseUpdates.length && expectedRevision === undefined) throw new Error('지출을 함께 수정하려면 모임 버전이 필요합니다.');
   await database().runTransaction(async transaction => {
     const meeting = documentData<Meeting>(await transaction.get(ref));
     if (!meeting) throw new Error('모임을 찾을 수 없습니다.');
+    // Every expense write bumps the meeting revision, so a matching revision also
+    // guarantees the expenses used to compute expenseUpdates are unchanged.
     if (expectedRevision !== undefined && (meeting.revision || 0) !== expectedRevision) throw new Error('모임이나 지출이 변경되었습니다. 새로고침 후 다시 수정해주세요.');
     const contentChanged = Object.keys(updates).some(key => !['isShareEnabled', 'shareToken', 'shareExpiryDate'].includes(key));
     if (meeting.isSettled && contentChanged && updates.isSettled !== false) throw new Error('정산을 다시 열어야 수정할 수 있습니다.');
+    for (const expense of expenseUpdates) {
+      transaction.update(ref.collection(EXPENSES_SUBCOLLECTION).doc(expense.id), cleanWrite(expense.updates, true));
+    }
     transaction.update(ref, { ...cleanWrite(updates, true), ...(contentChanged ? { revision: (meeting.revision || 0) + 1 } : {}) });
   });
   return documentData<Meeting>(await ref.get()) || null;

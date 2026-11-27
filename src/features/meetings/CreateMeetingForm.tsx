@@ -323,6 +323,13 @@ export function CreateMeetingForm({
       return;
     }
 
+    if (isEditMode && initialData && !data.isTemporary && expenses.length) {
+      const removedIds = (initialData.participantIds || []).filter(id => !(data.participantIds || []).includes(id));
+      const affected = expenses.filter(expense => [...(expense.splitAmongIds || []), ...(expense.customSplits || []).map(split => split.friendId)]
+        .some(id => removedIds.includes(id)));
+      if (affected.length && !window.confirm(`제외한 참여자가 지출 ${affected.length}건의 분배 대상에 있습니다. 해당 지출에서도 빼고 남은 참여자끼리 나누도록 바꿀까요?`)) return;
+    }
+
     setIsPending(true);
     try {
       type PayloadType = Omit<Meeting, 'id' | 'createdAt' | 'isSettled' | 'isShareEnabled' | 'shareToken' | 'shareExpiryDate'> & { creatorId: string };

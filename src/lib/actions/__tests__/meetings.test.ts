@@ -39,9 +39,9 @@ describe('meeting access and input boundary', () => {
   it('preserves automatic mode on unrelated edits and allows explicitly switching to a manual amount', async () => {
     vi.mocked(ensureMeetingAccess).mockResolvedValue({ success: true, user, meeting: { ...meeting, useReserveFund: true, reserveFundCoverAll: true } });
     expect((await updateMeetingAction(meeting.id, { name: '변경한 모임' }, user.id)).success).toBe(true);
-    expect(updateMeeting).toHaveBeenLastCalledWith(meeting.id, expect.objectContaining({ reserveFundCoverAll: true }), 0);
+    expect(updateMeeting).toHaveBeenLastCalledWith(meeting.id, expect.objectContaining({ reserveFundCoverAll: true }), 0, []);
     expect((await updateMeetingAction(meeting.id, { reserveFundCoverAll: false, partialReserveFundAmount: 1000 }, user.id)).success).toBe(true);
-    expect(updateMeeting).toHaveBeenLastCalledWith(meeting.id, expect.objectContaining({ reserveFundCoverAll: false, partialReserveFundAmount: 1000 }), 0);
+    expect(updateMeeting).toHaveBeenLastCalledWith(meeting.id, expect.objectContaining({ reserveFundCoverAll: false, partialReserveFundAmount: 1000 }), 0, []);
   });
   it('clears automatic mode if reserve-fund use is disabled', async () => {
     expect((await createMeetingAction({ ...payload, reserveFundCoverAll: true }, user.id)).success).toBe(true);
@@ -113,19 +113,35 @@ describe('meeting access and input boundary', () => {
     vi.mocked(getFriendsByIds).mockResolvedValue(five.slice(0, 4).map(id => makeFriend({ id, groupId: 'g1' })));
     const result = await updateMeetingAction(meeting.id, { participantIds: five.slice(0, 4) }, user.id);
     expect(result.success).toBe(true);
-    expect(updateMeeting).toHaveBeenCalledWith(meeting.id, expect.objectContaining({ participantIds: ['a', 'b', 'c', 'd'] }), 0);
+    expect(updateMeeting).toHaveBeenCalledWith(meeting.id, expect.objectContaining({ participantIds: ['a', 'b', 'c', 'd'] }), 0, []);
   });
 
   it('allows removing an unreferenced stale ID even when other participants have expenses', async () => {
     vi.mocked(ensureMeetingAccess).mockResolvedValue({ success: true, user, meeting: { ...meeting, participantIds: ['f1', 'f2', 'missing'] } });
     vi.mocked(getExpensesByMeetingId).mockResolvedValue([{ id: 'expense', meetingId: meeting.id, description: '식사', totalAmount: 1000, paidById: 'f1', splitType: 'equally', splitAmongIds: ['f1', 'f2'], createdAt: new Date() }]);
     expect((await updateMeetingAction(meeting.id, { participantIds: ['f1', 'f2'] }, user.id)).success).toBe(true);
-    expect(updateMeeting).toHaveBeenCalledWith(meeting.id, expect.objectContaining({ participantIds: ['f1', 'f2'] }), 0);
+    expect(updateMeeting).toHaveBeenCalledWith(meeting.id, expect.objectContaining({ participantIds: ['f1', 'f2'] }), 0, []);
   });
 
-  it('rejects removing a participant whose historical expense share is still referenced', async () => {
+  it('removes a dropped participant from equal-split expenses in the same update', async () => {
     vi.mocked(getExpensesByMeetingId).mockResolvedValue([{ id: 'expense', meetingId: meeting.id, description: '식사', totalAmount: 1000, paidById: 'f1', splitType: 'equally', splitAmongIds: ['f1', 'f2'], createdAt: new Date() }]);
-    expect((await updateMeetingAction(meeting.id, { participantIds: ['f1'] }, user.id)).success).toBe(false);
+    vi.mocked(getFriendsByIds).mockResolvedValue([friends[0]]);
+    expect((await updateMeetingAction(meeting.id, { participantIds: ['f1'], useReserveFund: false }, user.id)).success).toBe(true);
+    expect(updateMeeting).toHaveBeenCalledWith(meeting.id, expect.objectContaining({ participantIds: ['f1'] }), 0,
+      [{ id: 'expense', updates: { splitAmongIds: ['f1'] } }]);
+  });
+
+  it('rejects removing a participant who paid an expense', async () => {
+    vi.mocked(getExpensesByMeetingId).mockResolvedValue([{ id: 'expense', meetingId: meeting.id, description: '식사', totalAmount: 1000, paidById: 'f2', splitType: 'equally', splitAmongIds: ['f1', 'f2'], createdAt: new Date() }]);
+    const result = await updateMeetingAction(meeting.id, { participantIds: ['f1'] }, user.id);
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('결제자');
+    expect(updateMeeting).not.toHaveBeenCalled();
+  });
+
+  it('still rejects changing the group once expenses exist', async () => {
+    vi.mocked(getExpensesByMeetingId).mockResolvedValue([{ id: 'expense', meetingId: meeting.id, description: '식사', totalAmount: 1000, paidById: 'f1', splitType: 'equally', splitAmongIds: ['f1', 'f2'], createdAt: new Date() }]);
+    expect((await updateMeetingAction(meeting.id, { groupId: 'g2' }, user.id)).success).toBe(false);
     expect(updateMeeting).not.toHaveBeenCalled();
   });
 });
