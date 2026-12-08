@@ -60,3 +60,31 @@ describe('grouping visits by place', () => {
     expect(regions[0].visitCount).toBe(2);
   });
 });
+
+describe('deciding two visits were at the same place', () => {
+  const group = (...meetings: MeetingPlaceRecord[]) => groupMeetingPlaces(meetings).map(place => place.visits.map(visit => visit.meetingId).sort());
+  it('joins visits with the same address and related names', () => {
+    expect(group(record('a', '2026-01-01', '스타벅스 강남역점', { locationAddress: '서울 강남구 강남대로 396' }),
+      record('b', '2026-02-01', '스타벅스 강남역', { locationAddress: '대한민국 서울 강남구 강남대로 396' }))).toEqual([['a', 'b']]);
+  });
+  it('keeps different shops in the same building apart', () => {
+    expect(group(record('a', '2026-01-01', '스타벅스', { locationAddress: '서울 강남구 강남대로 396' }),
+      record('b', '2026-02-01', '이디야', { locationAddress: '서울 강남구 강남대로 396' }))).toHaveLength(2);
+  });
+  it('joins the same name even when Google gave different place IDs', () => {
+    expect(group(record('a', '2026-01-01', '고기집', { locationPlaceId: 'p1' }), record('b', '2026-02-01', '고기집', { locationPlaceId: 'p2' }))).toEqual([['a', 'b']]);
+  });
+  it('joins visits merged by hand and lets new visits join them', () => {
+    const places = groupMeetingPlaces([
+      record('a', '2026-01-01', '스벅', { placeKey: 'merge:x' }),
+      record('b', '2026-02-01', '스타벅스 강남역점', { placeKey: 'merge:x' }),
+      record('c', '2026-03-01', '스타벅스 강남역점'),
+    ]);
+    expect(places).toHaveLength(1);
+    expect(places[0]).toMatchObject({ key: 'merge:x', merged: true });
+    expect(places[0].visits).toHaveLength(3);
+  });
+  it('keeps two different hand merges apart', () => {
+    expect(group(record('a', '2026-01-01', '카페', { placeKey: 'merge:x' }), record('b', '2026-02-01', '카페', { placeKey: 'merge:y' }))).toHaveLength(2);
+  });
+});

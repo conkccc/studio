@@ -1,7 +1,7 @@
 import type { Meeting } from './types';
 
 /** Location fields of a meeting, as read for the place list. */
-export type MeetingPlaceRecord = Pick<Meeting, 'id' | 'name' | 'dateTime' | 'locationName' | 'locationCoordinates' | 'locationPlaceId' | 'locationRegion' | 'locationAddress' | 'placeMemo'>;
+export type MeetingPlaceRecord = Pick<Meeting, 'id' | 'name' | 'dateTime' | 'locationName' | 'locationCoordinates' | 'locationPlaceId' | 'locationRegion' | 'locationAddress' | 'placeKey' | 'placeMemo'>;
 
 export type PlaceVisit = { meetingId: string; meetingName: string; dateTime: Date; memo?: string };
 
@@ -13,6 +13,8 @@ export type PlaceSummary = {
   address?: string;
   placeId?: string;
   coordinates?: { lat: number; lng: number };
+  /** Visits were joined by hand (see placeKey); they can be split again. */
+  merged?: boolean;
   visits: PlaceVisit[];
 };
 
@@ -73,42 +75,67 @@ export function distanceMeters(a: { lat: number; lng: number }, b: { lat: number
   return 2 * 6_371_000 * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-function samePlace(place: PlaceSummary, meeting: MeetingPlaceRecord): boolean {
-  if (place.placeId && meeting.locationPlaceId) return place.placeId === meeting.locationPlaceId;
-  if (normalizePlaceText(place.fullName) === normalizePlaceText(meeting.locationName)) return true;
-  return !!place.coordinates && !!meeting.locationCoordinates && distanceMeters(place.coordinates, meeting.locationCoordinates) <= NEARBY_METERS
-    && normalizePlaceText(place.name) === normalizePlaceText(shortPlaceName(meeting.locationName));
+const addressKey = (address?: string) => normalizePlaceText(address || '').replace(/^대한민국\s*/, '').replace(/[\s,]/g, '');
+
+/** "스타벅스 강남역점" and "스타벅스 강남역" are related; "스타벅스" and "이디야" are not. */
+function relatedNames(a: string, b: string): boolean {
+  const x = normalizePlaceText(shortPlaceName(a)).replace(/\s/g, ''), y = normalizePlaceText(shortPlaceName(b)).replace(/\s/g, '');
+  if (!x || !y) return false;
+  return x === y || (Math.min(x.length, y.length) >= 2 && (x.includes(y) || y.includes(x)));
+}
+
+/**
+ * Whether a meeting was at the same place as any visit already in a group.
+ * A shared address alone is not enough (one building holds many shops), so it
+ * also needs a related name. Visits merged by hand (placeKey) always group together.
+ */
+function samePlace(members: readonly MeetingPlaceRecord[], meeting: MeetingPlaceRecord): boolean {
+  return members.some(member => {
+    // Two different hand merges stay apart; a new visit can still join a merged place by the rules below.
+    if (member.placeKey && meeting.placeKey) return member.placeKey === meeting.placeKey;
+    if (member.locationPlaceId && member.locationPlaceId === meeting.locationPlaceId) return true;
+    if (normalizePlaceText(member.locationName) === normalizePlaceText(meeting.locationName)) return true;
+    if (!relatedNames(member.locationName, meeting.locationName)) return false;
+    const sameAddress = !!addressKey(member.locationAddress) && addressKey(member.locationAddress) === addressKey(meeting.locationAddress);
+    const nearby = !!member.locationCoordinates && !!meeting.locationCoordinates
+      && distanceMeters(member.locationCoordinates, meeting.locationCoordinates) <= NEARBY_METERS;
+    return sameAddress || nearby;
+  });
 }
 
 /** Groups meetings by the place they were held at, newest visit first. */
 export function groupMeetingPlaces(meetings: readonly MeetingPlaceRecord[]): PlaceSummary[] {
-  const places: PlaceSummary[] = [];
+  const groups: { place: PlaceSummary; members: MeetingPlaceRecord[] }[] = [];
   const sorted = [...meetings].filter(meeting => meeting.locationName?.trim())
     .sort((a, b) => b.dateTime.getTime() - a.dateTime.getTime());
   for (const meeting of sorted) {
     const memo = meeting.placeMemo?.trim();
     const visit: PlaceVisit = { meetingId: meeting.id, meetingName: meeting.name, dateTime: meeting.dateTime, ...(memo ? { memo } : {}) };
-    const existing = places.find(place => samePlace(place, meeting));
+    const existing = groups.find(group => samePlace(group.members, meeting));
     if (existing) {
-      existing.visits.push(visit);
-      existing.placeId ||= meeting.locationPlaceId;
-      existing.coordinates ||= meeting.locationCoordinates;
-      existing.address ||= meeting.locationAddress?.trim() || undefined;
-      if (existing.region === UNKNOWN_REGION) existing.region = meetingRegion(meeting);
+      const place = existing.place;
+      existing.members.push(meeting);
+      place.visits.push(visit);
+      place.placeId ||= meeting.locationPlaceId;
+      place.coordinates ||= meeting.locationCoordinates;
+      place.address ||= meeting.locationAddress?.trim() || undefined;
+      if (place.region === UNKNOWN_REGION) place.region = meetingRegion(meeting);
+      if (meeting.placeKey && !place.merged) { place.key = meeting.placeKey; place.merged = true; }
       continue;
     }
-    places.push({
-      key: meeting.locationPlaceId || `name:${normalizePlaceText(meeting.locationName)}`,
+    groups.push({ members: [meeting], place: {
+      key: meeting.placeKey || meeting.locationPlaceId || `name:${normalizePlaceText(meeting.locationName)}`,
       name: shortPlaceName(meeting.locationName),
       fullName: meeting.locationName.trim(),
       region: meetingRegion(meeting),
       ...(meeting.locationAddress?.trim() ? { address: meeting.locationAddress.trim() } : {}),
       ...(meeting.locationPlaceId ? { placeId: meeting.locationPlaceId } : {}),
       ...(meeting.locationCoordinates ? { coordinates: meeting.locationCoordinates } : {}),
+      ...(meeting.placeKey ? { merged: true } : {}),
       visits: [visit],
-    });
+    } });
   }
-  return places;
+  return groups.map(group => group.place);
 }
 
 /** Past places that look like what is being typed or picked, most relevant first. */

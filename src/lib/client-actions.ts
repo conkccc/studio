@@ -38,6 +38,7 @@ export const finalizeMeetingSettlementAction = (...args: Parameters<typeof actio
 export const reopenMeetingSettlementAction = (...args: Parameters<typeof actions.reopenMeetingSettlementAction>) => mutate(() => actions.reopenMeetingSettlementAction(...args), ["meetings","dashboard","meeting-edit"]);
 export const updateMeetingPlaceMemoAction = (...args: Parameters<typeof actions.updateMeetingPlaceMemoAction>) => mutate(() => actions.updateMeetingPlaceMemoAction(...args), ["places"]);
 export const updatePlaceLocationAction = (...args: Parameters<typeof actions.updatePlaceLocationAction>) => mutate(() => actions.updatePlaceLocationAction(...args), ["places","meetings","meeting-edit"]);
+export const setPlaceMergeAction = (...args: Parameters<typeof actions.setPlaceMergeAction>) => mutate(() => actions.setPlaceMergeAction(...args), ["places"]);
 export const toggleMeetingShareAction = (...args: Parameters<typeof actions.toggleMeetingShareAction>) => mutate(() => actions.toggleMeetingShareAction(...args), ["meetings","meeting-edit"]);
 export const createFriendGroupAction = (...args: Parameters<typeof actions.createFriendGroupAction>) => mutate(() => actions.createFriendGroupAction(...args), ["groups","friends","meetings","meeting-edit","dashboard","preps","prep-detail","users"]);
 export const updateFriendGroupAction = (...args: Parameters<typeof actions.updateFriendGroupAction>) => mutate(() => actions.updateFriendGroupAction(...args), ["groups","friends","meetings","meeting-edit","dashboard","preps","prep-detail","users"]);

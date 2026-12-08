@@ -63,6 +63,8 @@ export type Meeting = {
   locationRegion?: string;
   /** Street address of the place, filled from Google or typed by hand. */
   locationAddress?: string;
+  /** Set when visits were merged into one place by hand; all visits of that place share it. */
+  placeKey?: string;
   /** Notes about the place (food, getting there…), editable even after settlement. */
   placeMemo?: string;
   creatorId: string; // User ID

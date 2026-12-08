@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getPlacesAction, updateMeetingPlaceMemoAction, updatePlaceLocationAction } from '../places';
+import { getPlacesAction, setPlaceMergeAction, updateMeetingPlaceMemoAction, updatePlaceLocationAction } from '../places';
 import { getMeetingPlaceRecords, getMeetingsByIds, updateMeeting, updateMeetingsLocation } from '../../data-store';
 import { ensureUserPermission } from '../permissions';
 import { ensureMeetingAccess, accessibleGroupIds } from '../../services/access';
@@ -79,5 +79,23 @@ describe('place address and region', () => {
     vi.mocked(ensureUserPermission).mockResolvedValue({ success: false, error: '권한 없음' });
     expect((await updatePlaceLocationAction(['mine'], '주소', '')).success).toBe(false);
     expect(getMeetingsByIds).not.toHaveBeenCalled();
+  });
+});
+
+describe('merging places', () => {
+  it('gives every changeable visit the same merge key', async () => {
+    vi.mocked(getMeetingsByIds).mockResolvedValue([makeMeeting({ id: 'a', creatorId: user.id }), makeMeeting({ id: 'b', creatorId: user.id }), makeMeeting({ id: 'c', creatorId: 'other' })]);
+    expect(await setPlaceMergeAction(['a', 'b', 'c'], 'ChIJ123')).toEqual({ success: true, updated: 2, skipped: 1 });
+    expect(updateMeetingsLocation).toHaveBeenCalledWith(['a', 'b'], { placeKey: 'merge:ChIJ123' });
+  });
+  it('reuses an existing merge key instead of nesting it', async () => {
+    vi.mocked(getMeetingsByIds).mockResolvedValue([makeMeeting({ id: 'a', creatorId: user.id })]);
+    await setPlaceMergeAction(['a'], 'merge:ChIJ123');
+    expect(updateMeetingsLocation).toHaveBeenCalledWith(['a'], { placeKey: 'merge:ChIJ123' });
+  });
+  it('splits a merged place by clearing the key', async () => {
+    vi.mocked(getMeetingsByIds).mockResolvedValue([makeMeeting({ id: 'a', creatorId: user.id })]);
+    await setPlaceMergeAction(['a'], null);
+    expect(updateMeetingsLocation).toHaveBeenCalledWith(['a'], { placeKey: undefined });
   });
 });

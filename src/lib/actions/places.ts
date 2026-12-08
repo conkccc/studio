@@ -70,3 +70,30 @@ export async function updatePlaceLocationAction(meetingIds: string[], address: s
     return { success: true, updated: editable.length, skipped };
   } catch (error) { return { success: false, error: errorText(error, '장소 정보를 저장하지 못했습니다.'), updated: 0, skipped: 0 }; }
 }
+
+const mergeInput = z.object({
+  meetingIds: z.array(z.string().min(1).max(128).refine(id => !id.includes('/'))).min(1).max(500),
+  placeKey: z.string().trim().min(1).max(300).nullable(),
+});
+
+/**
+ * Joins the visits of places that are really one place (placeKey set), or
+ * splits a hand-merged place again (placeKey null). Only meetings the user may
+ * change are updated; the rest are reported as skipped.
+ */
+export async function setPlaceMergeAction(meetingIds: string[], placeKey: string | null) {
+  try {
+    const parsed = mergeInput.safeParse({ meetingIds, placeKey });
+    if (!parsed.success) return { success: false, error: '합칠 장소를 확인해주세요.', updated: 0, skipped: 0 };
+    const permission = await ensureUserPermission(undefined, { requiredRole: ['user', 'admin'] });
+    if (!permission.success || !permission.user) return { success: false, error: permission.error, updated: 0, skipped: 0 };
+    const user = permission.user;
+    const meetings = await getMeetingsByIds(parsed.data.meetingIds);
+    const editable = meetings.filter(meeting => canManageMeeting(user, meeting)).map(meeting => meeting.id);
+    const skipped = new Set(parsed.data.meetingIds).size - editable.length;
+    if (!editable.length) return { success: false, error: '이 장소의 모임을 수정할 권한이 없습니다.', updated: 0, skipped };
+    await updateMeetingsLocation(editable, { placeKey: parsed.data.placeKey ? `merge:${parsed.data.placeKey.replace(/^merge:/, '')}` : undefined });
+    revalidatePath('/places');
+    return { success: true, updated: editable.length, skipped };
+  } catch (error) { return { success: false, error: errorText(error, '장소를 합치지 못했습니다.'), updated: 0, skipped: 0 }; }
+}

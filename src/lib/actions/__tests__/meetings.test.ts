@@ -139,6 +139,16 @@ describe('meeting access and input boundary', () => {
     expect(updateMeeting).not.toHaveBeenCalled();
   });
 
+  it('drops a hand place merge when the meeting moves to another place', async () => {
+    vi.mocked(ensureMeetingAccess).mockResolvedValue({ success: true, user, meeting: { ...meeting, locationName: '카페 A', placeKey: 'merge:x' } });
+    await updateMeetingAction(meeting.id, { locationName: '카페 B' }, user.id);
+    expect(updateMeeting).toHaveBeenLastCalledWith(meeting.id, expect.objectContaining({ locationName: '카페 B', placeKey: undefined }), 0, []);
+    vi.mocked(updateMeeting).mockClear();
+    vi.mocked(ensureMeetingAccess).mockResolvedValue({ success: true, user, meeting: { ...meeting, locationName: '카페 A', placeKey: 'merge:x' } });
+    await updateMeetingAction(meeting.id, { name: '이름만 변경' }, user.id);
+    expect(vi.mocked(updateMeeting).mock.calls[0][1]).not.toHaveProperty('placeKey');
+  });
+
   it('still rejects changing the group once expenses exist', async () => {
     vi.mocked(getExpensesByMeetingId).mockResolvedValue([{ id: 'expense', meetingId: meeting.id, description: '식사', totalAmount: 1000, paidById: 'f1', splitType: 'equally', splitAmongIds: ['f1', 'f2'], createdAt: new Date() }]);
     expect((await updateMeetingAction(meeting.id, { groupId: 'g2' }, user.id)).success).toBe(false);

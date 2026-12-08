@@ -118,7 +118,11 @@ export async function updateMeetingAction(id: string, payload: Partial<Omit<Meet
       const oldSnapshots = new Map((participantSnapshot || []).map(person => [person.id, person]));
       participantSnapshot = friends.map(friend => oldSnapshots.get(friend.id) || { id: friend.id, name: friend.name, ...(friend.description ? { description: friend.description } : {}) });
     }
-    const meeting = await updateMeeting(id, { ...data, participantSnapshot }, access.meeting.revision || 0, removal.updates);
+    // A meeting moved to another place no longer belongs to a hand-merged place.
+    const placeChanged = (data.locationName || '').trim() !== (access.meeting.locationName || '').trim()
+      || (data.locationPlaceId || '') !== (access.meeting.locationPlaceId || '');
+    const meeting = await updateMeeting(id, { ...data, participantSnapshot, ...(placeChanged && access.meeting.placeKey ? { placeKey: undefined } : {}) },
+      access.meeting.revision || 0, removal.updates);
     revalidatePath('/meetings'); revalidatePath('/'); revalidatePath(`/meetings/${id}`);
     return { success: true, meeting };
   } catch (error) { return { success: false, error: errorText(error) }; }
