@@ -2,10 +2,10 @@
 
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
-import { getMeetingPlaceRecords, updateMeeting } from '../data-store';
+import { getMeetingPlaceRecords, getMeetingsByIds, updateMeeting, updateMeetingsLocation } from '../data-store';
 import { ensureUserPermission } from './permissions';
-import { ensureMeetingAccess, accessibleGroupIds } from '../services/access';
-import { groupMeetingPlaces, PLACE_MEMO_MAX_LENGTH, type PlaceSummary } from '../places';
+import { ensureMeetingAccess, accessibleGroupIds, canManageMeeting } from '../services/access';
+import { canonicalRegion, groupMeetingPlaces, PLACE_ADDRESS_MAX_LENGTH, PLACE_MEMO_MAX_LENGTH, PLACE_REGION_MAX_LENGTH, type PlaceSummary } from '../places';
 
 const errorText = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
 
@@ -38,4 +38,35 @@ export async function updateMeetingPlaceMemoAction(meetingId: string, memo: stri
     revalidatePath(`/meetings/${meetingId}`); revalidatePath('/places');
     return { success: true, placeMemo: meeting?.placeMemo ?? '' };
   } catch (error) { return { success: false, error: errorText(error, '장소 메모를 저장하지 못했습니다.') }; }
+}
+
+const locationInput = z.object({
+  meetingIds: z.array(z.string().min(1).max(128).refine(id => !id.includes('/'))).min(1).max(500),
+  address: z.string().trim().max(PLACE_ADDRESS_MAX_LENGTH, `주소는 ${PLACE_ADDRESS_MAX_LENGTH}자 이내여야 합니다.`),
+  region: z.string().trim().max(PLACE_REGION_MAX_LENGTH, `지역은 ${PLACE_REGION_MAX_LENGTH}자 이내여야 합니다.`),
+});
+
+/**
+ * Sets the address and region for every visit of one place. Only meetings the
+ * user may change are updated; the rest are reported as skipped. An empty
+ * region lets the region follow the address again.
+ */
+export async function updatePlaceLocationAction(meetingIds: string[], address: string, region: string) {
+  try {
+    const parsed = locationInput.safeParse({ meetingIds, address, region });
+    if (!parsed.success) return { success: false, error: parsed.error.issues[0].message, updated: 0, skipped: 0 };
+    const permission = await ensureUserPermission(undefined, { requiredRole: ['user', 'admin'] });
+    if (!permission.success || !permission.user) return { success: false, error: permission.error, updated: 0, skipped: 0 };
+    const user = permission.user;
+    const meetings = await getMeetingsByIds(parsed.data.meetingIds);
+    const editable = meetings.filter(meeting => canManageMeeting(user, meeting)).map(meeting => meeting.id);
+    const skipped = new Set(parsed.data.meetingIds).size - editable.length;
+    if (!editable.length) return { success: false, error: '이 장소의 모임을 수정할 권한이 없습니다.', updated: 0, skipped };
+    await updateMeetingsLocation(editable, {
+      locationAddress: parsed.data.address || undefined,
+      locationRegion: canonicalRegion(parsed.data.region) || undefined,
+    });
+    revalidatePath('/places');
+    return { success: true, updated: editable.length, skipped };
+  } catch (error) { return { success: false, error: errorText(error, '장소 정보를 저장하지 못했습니다.'), updated: 0, skipped: 0 }; }
 }

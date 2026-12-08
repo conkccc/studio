@@ -15,7 +15,7 @@ import { isUnresolvedParticipantName, meetingForDisplay, meetingReferenceIds, re
 export const MEETINGS_COLLECTION = 'meetings';
 export const EXPENSES_SUBCOLLECTION = 'expenses';
 /** Fields that never affect settlement: they may change after settlement and do not bump the revision. */
-const NON_SETTLEMENT_FIELDS = ['isShareEnabled', 'shareToken', 'shareExpiryDate', 'placeMemo'];
+const NON_SETTLEMENT_FIELDS = ['isShareEnabled', 'shareToken', 'shareExpiryDate', 'placeMemo', 'locationRegion', 'locationAddress'];
 export interface GetMeetingsParams extends MeetingFilters {
   limitParam?: number;
   page?: number;
@@ -143,11 +143,28 @@ export async function getMeetings(params: GetMeetingsParams = {}): Promise<GetMe
 export async function getMeetingPlaceRecords(params: Pick<GetMeetingsParams, 'userId' | 'userFriendGroupIds' | 'includeCreated'>): Promise<MeetingPlaceRecord[]> {
   const scopes = queryScopes(params);
   const snapshots = await Promise.all(scopes.map(scope => scope.orderBy('dateTime', 'desc').limit(1000)
-    .select('name', 'dateTime', 'locationName', 'locationCoordinates', 'locationPlaceId', 'locationRegion', 'placeMemo').get()));
+    .select('name', 'dateTime', 'locationName', 'locationCoordinates', 'locationPlaceId', 'locationRegion', 'locationAddress', 'placeMemo').get()));
   const meetings = new Map(snapshots.flatMap(snapshot => collectionData<Meeting>(snapshot)).map(meeting => [meeting.id, meeting]));
   return Array.from(meetings.values()).filter(meeting => meeting.locationName?.trim() && meeting.dateTime instanceof Date)
-    .map(({ id, name, dateTime, locationName, locationCoordinates, locationPlaceId, locationRegion, placeMemo }) =>
-      ({ id, name, dateTime, locationName, locationCoordinates, locationPlaceId, locationRegion, placeMemo }));
+    .map(({ id, name, dateTime, locationName, locationCoordinates, locationPlaceId, locationRegion, locationAddress, placeMemo }) =>
+      ({ id, name, dateTime, locationName, locationCoordinates, locationPlaceId, locationRegion, locationAddress, placeMemo }));
+}
+
+export async function getMeetingsByIds(ids: string[]): Promise<Meeting[]> {
+  const validIds = Array.from(new Set(ids.filter(id => id && !id.includes('/'))));
+  const snapshots = await Promise.all(chunks(validIds).map(chunk =>
+    database().collection(MEETINGS_COLLECTION).where(FieldPath.documentId(), 'in', chunk).get()));
+  return snapshots.flatMap(snapshot => collectionData<Meeting>(snapshot));
+}
+
+/** Sets the address and region of several meetings at once. These never affect settlement. */
+export async function updateMeetingsLocation(ids: string[], location: Pick<Meeting, 'locationAddress' | 'locationRegion'>): Promise<void> {
+  const collection = database().collection(MEETINGS_COLLECTION);
+  for (const chunk of chunks(ids, 400)) {
+    const batch = database().batch();
+    chunk.forEach(id => batch.update(collection.doc(id), cleanWrite(location, true)));
+    await batch.commit();
+  }
 }
 
 export async function getMeetingById(id: string): Promise<Meeting | undefined> {

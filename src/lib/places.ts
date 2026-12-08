@@ -1,7 +1,7 @@
 import type { Meeting } from './types';
 
 /** Location fields of a meeting, as read for the place list. */
-export type MeetingPlaceRecord = Pick<Meeting, 'id' | 'name' | 'dateTime' | 'locationName' | 'locationCoordinates' | 'locationPlaceId' | 'locationRegion' | 'placeMemo'>;
+export type MeetingPlaceRecord = Pick<Meeting, 'id' | 'name' | 'dateTime' | 'locationName' | 'locationCoordinates' | 'locationPlaceId' | 'locationRegion' | 'locationAddress' | 'placeMemo'>;
 
 export type PlaceVisit = { meetingId: string; meetingName: string; dateTime: Date; memo?: string };
 
@@ -10,6 +10,7 @@ export type PlaceSummary = {
   name: string;
   fullName: string;
   region: string;
+  address?: string;
   placeId?: string;
   coordinates?: { lat: number; lng: number };
   visits: PlaceVisit[];
@@ -17,6 +18,8 @@ export type PlaceSummary = {
 
 export const UNKNOWN_REGION = '지역 미상';
 export const PLACE_MEMO_MAX_LENGTH = 2000;
+export const PLACE_ADDRESS_MAX_LENGTH = 200;
+export const PLACE_REGION_MAX_LENGTH = 50;
 /** Two places this close are treated as the same spot. */
 const NEARBY_METERS = 80;
 
@@ -31,7 +34,20 @@ export function shortPlaceName(locationName: string): string {
 const PROVINCE = /^(.+(특별시|광역시|특별자치시|특별자치도|도)|서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)$/;
 const DISTRICT = /^.+(시|군|구)$/;
 
-/** Best-effort "서울특별시 강남구" from a Korean address-like place name. */
+const SHORT_PROVINCE: Record<string, string> = {
+  서울특별시: '서울', 부산광역시: '부산', 대구광역시: '대구', 인천광역시: '인천', 광주광역시: '광주', 대전광역시: '대전',
+  울산광역시: '울산', 세종특별자치시: '세종', 경기도: '경기', 강원도: '강원', 강원특별자치도: '강원', 충청북도: '충북',
+  충청남도: '충남', 전라북도: '전북', 전북특별자치도: '전북', 전라남도: '전남', 경상북도: '경북', 경상남도: '경남', 제주특별자치도: '제주',
+};
+
+/** "서울특별시  강남구" → "서울 강남구", so Google's and hand-typed regions group together. */
+export function canonicalRegion(region: string): string {
+  const [province, ...rest] = region.trim().split(/\s+/).filter(Boolean);
+  if (!province) return '';
+  return [SHORT_PROVINCE[province] || province, ...rest].join(' ');
+}
+
+/** Best-effort "서울 강남구" from a Korean address or address-like place name. */
 export function regionFromLocationName(locationName: string): string {
   const tokens = locationName.split(/[\s,]+/).filter(Boolean).filter(token => token !== '대한민국' && token !== '한국');
   const provinceIndex = tokens.findIndex(token => PROVINCE.test(token));
@@ -39,11 +55,16 @@ export function regionFromLocationName(locationName: string): string {
   const province = tokens[provinceIndex];
   // Addresses read "도 시 구" or, in reversed English-style output, "구 시 도".
   const district = [tokens[provinceIndex + 1], tokens[provinceIndex - 1]].find(token => token && DISTRICT.test(token) && !PROVINCE.test(token));
-  return district ? `${province} ${district}` : province;
+  return canonicalRegion(district ? `${province} ${district}` : province);
 }
 
-export const meetingRegion = (meeting: Pick<Meeting, 'locationName' | 'locationRegion'>) =>
-  meeting.locationRegion?.trim() || regionFromLocationName(meeting.locationName || '');
+/** A region typed or saved for the meeting wins; otherwise it is read from the address, then the name. */
+export function meetingRegion(meeting: Pick<Meeting, 'locationName' | 'locationRegion' | 'locationAddress'>): string {
+  const saved = canonicalRegion(meeting.locationRegion || '');
+  if (saved) return saved;
+  const fromAddress = regionFromLocationName(meeting.locationAddress || '');
+  return fromAddress !== UNKNOWN_REGION ? fromAddress : regionFromLocationName(meeting.locationName || '');
+}
 
 export function distanceMeters(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
   const rad = (degrees: number) => degrees * Math.PI / 180;
@@ -72,6 +93,7 @@ export function groupMeetingPlaces(meetings: readonly MeetingPlaceRecord[]): Pla
       existing.visits.push(visit);
       existing.placeId ||= meeting.locationPlaceId;
       existing.coordinates ||= meeting.locationCoordinates;
+      existing.address ||= meeting.locationAddress?.trim() || undefined;
       if (existing.region === UNKNOWN_REGION) existing.region = meetingRegion(meeting);
       continue;
     }
@@ -80,6 +102,7 @@ export function groupMeetingPlaces(meetings: readonly MeetingPlaceRecord[]): Pla
       name: shortPlaceName(meeting.locationName),
       fullName: meeting.locationName.trim(),
       region: meetingRegion(meeting),
+      ...(meeting.locationAddress?.trim() ? { address: meeting.locationAddress.trim() } : {}),
       ...(meeting.locationPlaceId ? { placeId: meeting.locationPlaceId } : {}),
       ...(meeting.locationCoordinates ? { coordinates: meeting.locationCoordinates } : {}),
       visits: [visit],
@@ -93,13 +116,13 @@ export function findSimilarPlaces(places: readonly PlaceSummary[], input: { name
   const query = normalizePlaceText(shortPlaceName(input.name || ''));
   const scored = places.flatMap(place => {
     if (input.placeId && place.placeId === input.placeId) return [{ place, score: 0 }];
-    const name = normalizePlaceText(place.name), full = normalizePlaceText(place.fullName);
+    const name = normalizePlaceText(place.name), full = normalizePlaceText(place.fullName), address = normalizePlaceText(place.address || '');
     if (query && (name === query || full === normalizePlaceText(input.name || ''))) return [{ place, score: 1 }];
     if (input.coordinates && place.coordinates) {
       const meters = distanceMeters(input.coordinates, place.coordinates);
       if (meters <= NEARBY_METERS) return [{ place, score: 2 }];
     }
-    if (query.length >= 1 && (name.includes(query) || full.includes(query) || (name.length >= 2 && query.includes(name)))) return [{ place, score: 3 }];
+    if (query.length >= 1 && (name.includes(query) || full.includes(query) || address.includes(query) || (name.length >= 2 && query.includes(name)))) return [{ place, score: 3 }];
     return [];
   });
   return scored.sort((a, b) => a.score - b.score || b.place.visits[0].dateTime.getTime() - a.place.visits[0].dateTime.getTime())

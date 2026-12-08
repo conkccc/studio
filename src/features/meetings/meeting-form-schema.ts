@@ -11,6 +11,7 @@ const meetingSchemaBase = z.object({
   locationCoordinates: z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).optional(),
   locationPlaceId: z.string().max(300).optional(),
   locationRegion: z.string().max(100).optional(),
+  locationAddress: z.string().max(200, '주소는 200자 이내여야 합니다.').optional(),
   participantIds: participantIds.optional(),
   useReserveFund: z.boolean().optional(),
   reserveFundCoverAll: z.boolean().optional(),

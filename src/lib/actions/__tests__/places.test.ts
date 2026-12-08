@@ -1,14 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { getPlacesAction, updateMeetingPlaceMemoAction } from '../places';
-import { getMeetingPlaceRecords, updateMeeting } from '../../data-store';
+import { getPlacesAction, updateMeetingPlaceMemoAction, updatePlaceLocationAction } from '../places';
+import { getMeetingPlaceRecords, getMeetingsByIds, updateMeeting, updateMeetingsLocation } from '../../data-store';
 import { ensureUserPermission } from '../permissions';
 import { ensureMeetingAccess, accessibleGroupIds } from '../../services/access';
 import { makeMeeting, makeUser } from './fixtures';
 
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
-vi.mock('../../data-store', () => ({ getMeetingPlaceRecords: vi.fn(), updateMeeting: vi.fn() }));
+vi.mock('../../data-store', () => ({ getMeetingPlaceRecords: vi.fn(), updateMeeting: vi.fn(), getMeetingsByIds: vi.fn(), updateMeetingsLocation: vi.fn() }));
 vi.mock('../permissions', () => ({ ensureUserPermission: vi.fn() }));
-vi.mock('../../services/access', () => ({ ensureMeetingAccess: vi.fn(), accessibleGroupIds: vi.fn() }));
+vi.mock('../../services/access', () => ({ ensureMeetingAccess: vi.fn(), accessibleGroupIds: vi.fn(),
+  canManageMeeting: (user: { id: string; role: string }, meeting: { creatorId: string }) => user.role === 'admin' || (user.role !== 'viewer' && meeting.creatorId === user.id) }));
 
 const user = makeUser({ id: 'owner' });
 const meeting = makeMeeting({ creatorId: user.id, isSettled: true });
@@ -54,5 +55,29 @@ describe('place list', () => {
     vi.mocked(ensureUserPermission).mockResolvedValue({ success: false, error: '로그인 필요' });
     expect((await getPlacesAction()).success).toBe(false);
     expect(getMeetingPlaceRecords).not.toHaveBeenCalled();
+  });
+});
+
+describe('place address and region', () => {
+  it('updates only the meetings the user may change and reports the rest', async () => {
+    vi.mocked(getMeetingsByIds).mockResolvedValue([makeMeeting({ id: 'mine', creatorId: user.id, isSettled: true }), makeMeeting({ id: 'theirs', creatorId: 'someone' })]);
+    const result = await updatePlaceLocationAction(['mine', 'theirs'], ' 서울 마포구 와우산로 21 ', '서울특별시 마포구');
+    expect(result).toEqual({ success: true, updated: 1, skipped: 1 });
+    expect(updateMeetingsLocation).toHaveBeenCalledWith(['mine'], { locationAddress: '서울 마포구 와우산로 21', locationRegion: '서울 마포구' });
+  });
+  it('clears the saved region when it is emptied so it follows the address', async () => {
+    vi.mocked(getMeetingsByIds).mockResolvedValue([makeMeeting({ id: 'mine', creatorId: user.id })]);
+    await updatePlaceLocationAction(['mine'], '', '  ');
+    expect(updateMeetingsLocation).toHaveBeenCalledWith(['mine'], { locationAddress: undefined, locationRegion: undefined });
+  });
+  it('rejects when none of the meetings can be changed', async () => {
+    vi.mocked(getMeetingsByIds).mockResolvedValue([makeMeeting({ id: 'theirs', creatorId: 'someone' })]);
+    expect((await updatePlaceLocationAction(['theirs'], '주소', '')).success).toBe(false);
+    expect(updateMeetingsLocation).not.toHaveBeenCalled();
+  });
+  it('rejects viewers before reading meetings', async () => {
+    vi.mocked(ensureUserPermission).mockResolvedValue({ success: false, error: '권한 없음' });
+    expect((await updatePlaceLocationAction(['mine'], '주소', '')).success).toBe(false);
+    expect(getMeetingsByIds).not.toHaveBeenCalled();
   });
 });

@@ -61,6 +61,8 @@ export type Meeting = {
   locationPlaceId?: string;
   /** e.g. "서울특별시 강남구", from the chosen place's address. */
   locationRegion?: string;
+  /** Street address of the place, filled from Google or typed by hand. */
+  locationAddress?: string;
   /** Notes about the place (food, getting there…), editable even after settlement. */
   placeMemo?: string;
   creatorId: string; // User ID

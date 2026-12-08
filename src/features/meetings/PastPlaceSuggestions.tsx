@@ -6,7 +6,7 @@ import { format } from 'date-fns';
 import { ko } from 'date-fns/locale';
 import { History } from 'lucide-react';
 import { useAppData } from '@/hooks/use-app-data';
-import { findSimilarPlaces, normalizePlaceText, type PlaceSummary } from '@/lib/places';
+import { findSimilarPlaces, normalizePlaceText, UNKNOWN_REGION, type PlaceSummary } from '@/lib/places';
 import { PastPlaceMemos } from './MeetingPlaceMemoCard';
 import type { MeetingFormData } from './meeting-form-schema';
 
@@ -41,7 +41,8 @@ export function PastPlaceSuggestions({ form, currentMeetingId, disabled }: PastP
     form.setValue('locationName', place.fullName, { shouldDirty: true, shouldValidate: true });
     form.setValue('locationCoordinates', place.coordinates, { shouldDirty: true, shouldValidate: true });
     form.setValue('locationPlaceId', place.placeId, { shouldDirty: true });
-    form.setValue('locationRegion', place.region, { shouldDirty: true });
+    form.setValue('locationRegion', place.region === UNKNOWN_REGION ? undefined : place.region, { shouldDirty: true });
+    form.setValue('locationAddress', place.address || '', { shouldDirty: true, shouldValidate: true });
   };
 
   if (!current && !others.length) return null;

@@ -4,25 +4,75 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { format } from 'date-fns';
 import { ko } from 'date-fns/locale';
-import { MapPin, Search } from 'lucide-react';
+import { Loader2, MapPin, Pencil, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { useAppData } from '@/hooks/use-app-data';
-import { groupPlacesByRegion, normalizePlaceText, type PlaceSummary } from '@/lib/places';
+import { useToast } from '@/hooks/use-toast';
+import { useAuth } from '@/contexts/AuthContext';
+import { updatePlaceLocationAction } from '@/lib/client-actions';
+import { groupPlacesByRegion, normalizePlaceText, PLACE_ADDRESS_MAX_LENGTH, PLACE_REGION_MAX_LENGTH, regionFromLocationName, UNKNOWN_REGION, type PlaceSummary } from '@/lib/places';
 
-const matches = (place: PlaceSummary, query: string) => !query || [place.name, place.fullName, place.region, ...place.visits.flatMap(visit => [visit.meetingName, visit.memo || ''])]
+const matches = (place: PlaceSummary, query: string) => !query || [place.name, place.fullName, place.region, place.address || '', ...place.visits.flatMap(visit => [visit.meetingName, visit.memo || ''])]
   .some(text => normalizePlaceText(text).includes(query));
 
-function PlaceRow({ place }: { place: PlaceSummary }) {
+function PlaceLocationEditor({ place, onDone }: { place: PlaceSummary; onDone: () => void }) {
+  const { toast } = useToast();
+  const [address, setAddress] = useState(place.address || '');
+  const [region, setRegion] = useState(place.region === UNKNOWN_REGION ? '' : place.region);
+  const [saving, setSaving] = useState(false);
+  const fromAddress = regionFromLocationName(address);
+  const save = async () => {
+    setSaving(true);
+    try {
+      const result = await updatePlaceLocationAction(place.visits.map(visit => visit.meetingId), address, region);
+      if (!result.success) { toast({ title: '저장 실패', description: result.error, variant: 'destructive' }); return; }
+      toast({ title: '장소 정보를 저장했습니다.', description: result.skipped ? `수정 권한이 없는 모임 ${result.skipped}건은 바뀌지 않았습니다.` : undefined });
+      onDone();
+    } finally { setSaving(false); }
+  };
+  return (
+    <form className="mt-3 space-y-3 rounded-md bg-muted/40 p-3" onSubmit={event => { event.preventDefault(); void save(); }}>
+      <div className="space-y-1">
+        <Label htmlFor={`address-${place.key}`} className="text-xs">주소</Label>
+        <Input id={`address-${place.key}`} value={address} onChange={event => setAddress(event.target.value)} maxLength={PLACE_ADDRESS_MAX_LENGTH}
+          placeholder="예: 서울 마포구 와우산로 21" disabled={saving} />
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor={`region-${place.key}`} className="text-xs">지역</Label>
+        <Input id={`region-${place.key}`} value={region} onChange={event => setRegion(event.target.value)} maxLength={PLACE_REGION_MAX_LENGTH}
+          placeholder={fromAddress !== UNKNOWN_REGION ? `비우면 주소에서: ${fromAddress}` : '예: 서울 마포구'} disabled={saving} />
+        <p className="text-xs text-muted-foreground">비워두면 주소로 지역을 정합니다. 이 장소의 방문 {place.visits.length}건에 함께 적용됩니다.</p>
+      </div>
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="ghost" size="sm" onClick={onDone} disabled={saving}>취소</Button>
+        <Button type="submit" size="sm" disabled={saving}>{saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}저장</Button>
+      </div>
+    </form>
+  );
+}
+
+function PlaceRow({ place, canEdit }: { place: PlaceSummary; canEdit: boolean }) {
   const memos = place.visits.filter(visit => visit.memo);
+  const [editing, setEditing] = useState(false);
   return (
     <li className="rounded-md border p-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <p className="font-medium">{place.name}</p>
-        <p className="text-xs text-muted-foreground">{place.visits.length}회 방문 · 최근 {format(place.visits[0].dateTime, 'yyyy.M.d', { locale: ko })}</p>
+        <div className="flex items-center gap-1">
+          <p className="text-xs text-muted-foreground">{place.visits.length}회 방문 · 최근 {format(place.visits[0].dateTime, 'yyyy.M.d', { locale: ko })}</p>
+          {canEdit && !editing && (
+            <Button type="button" variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditing(true)} aria-label={`${place.name} 주소·지역 편집`}>
+              <Pencil className="h-3.5 w-3.5" />
+            </Button>
+          )}
+        </div>
       </div>
-      {place.fullName !== place.name && <p className="mt-0.5 text-xs text-muted-foreground">{place.fullName}</p>}
+      {place.address ? <p className="mt-0.5 text-xs text-muted-foreground">{place.address}</p>
+        : place.fullName !== place.name && <p className="mt-0.5 text-xs text-muted-foreground">{place.fullName}</p>}
+      {editing && <PlaceLocationEditor place={place} onDone={() => setEditing(false)} />}
       {memos.length > 0 && (
         <ul className="mt-2 space-y-1.5">
           {memos.map(visit => (
@@ -51,6 +101,8 @@ function PlaceRow({ place }: { place: PlaceSummary }) {
 
 export function PlaceListClient() {
   const places = useAppData('places');
+  const { userRole } = useAuth();
+  const canEdit = userRole === 'admin' || userRole === 'user';
   const [search, setSearch] = useState('');
   const query = normalizePlaceText(search);
   const regions = useMemo(() => groupPlacesByRegion((places.data?.places || []).filter(place => matches(place, query))), [places.data, query]);
@@ -75,7 +127,7 @@ export function PlaceListClient() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <ul className="space-y-2">{group.places.map(place => <PlaceRow key={place.key} place={place} />)}</ul>
+            <ul className="space-y-2">{group.places.map(place => <PlaceRow key={place.key} place={place} canEdit={canEdit} />)}</ul>
           </CardContent>
         </Card>
       ))}

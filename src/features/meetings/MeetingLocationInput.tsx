@@ -62,6 +62,8 @@ export function LocationSearchInput({ form, isPending, isMapsLoaded, mapsLoadErr
       if (selectionSequence.current !== sequence) return;
       form.setValue('locationCoordinates', { lat, lng }, { shouldValidate: true });
       form.setValue('locationRegion', regionFromGeocode(results[0]), { shouldDirty: true });
+      const address = results[0]?.formatted_address?.replace(/^대한민국\s*/, '').trim();
+      if (address) form.setValue('locationAddress', address.slice(0, 200), { shouldDirty: true, shouldValidate: true });
       onLocationSelected({lat, lng}, suggestion.description);
       toast({ title: "장소 선택됨", description: `${suggestion.description}` });
     } catch (error) {
