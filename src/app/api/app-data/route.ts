@@ -2,14 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getAuthenticatedUser } from '@/lib/auth/session';
 import { withRequestUser } from '@/lib/auth/request-user';
-import { getFriendGroupsForUserAction, getFriendsByGroupAction, getDashboardAction, getMeetingPrepsAction, getAllUsersAction, getAllFriendGroupsAction, getAllParticipantAvailabilitiesAction } from '@/lib/actions';
+import { getFriendGroupsForUserAction, getFriendsByGroupAction, getDashboardAction, getMeetingPrepsAction, getAllUsersAction, getAllFriendGroupsAction, getAllParticipantAvailabilitiesAction, getPlacesAction } from '@/lib/actions';
 import { getMeetingEditDataAction } from '@/lib/actions/page-data';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 export const maxDuration = 60;
 const querySchema = z.object({
-  resource: z.enum(['groups', 'friends', 'dashboard', 'preps', 'users', 'meeting-edit', 'prep-detail']),
+  resource: z.enum(['groups', 'friends', 'dashboard', 'preps', 'users', 'meeting-edit', 'prep-detail', 'places']),
   id: z.string().min(1).max(128).refine(id => !id.includes('/')).optional(),
   shareToken: z.string().min(1).max(200).optional(),
 }).refine(value => !['friends', 'meeting-edit', 'prep-detail'].includes(value.resource) || !!value.id);
@@ -35,6 +35,7 @@ export async function GET(request: NextRequest) {
         case 'preps': return getMeetingPrepsAction(user!.id);
         case 'prep-detail': return getAllParticipantAvailabilitiesAction(id!, user?.id, publicShare ? shareToken : undefined);
         case 'meeting-edit': return getMeetingEditDataAction(id!);
+        case 'places': return getPlacesAction();
         case 'users': {
           if (user?.role !== 'admin') return { success: false, error: '관리자 권한이 필요합니다.' };
           const [users, groups] = await Promise.all([getAllUsersAction(), getAllFriendGroupsAction()]);

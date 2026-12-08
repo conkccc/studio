@@ -1,0 +1,123 @@
+import type { Meeting } from './types';
+
+/** Location fields of a meeting, as read for the place list. */
+export type MeetingPlaceRecord = Pick<Meeting, 'id' | 'name' | 'dateTime' | 'locationName' | 'locationCoordinates' | 'locationPlaceId' | 'locationRegion' | 'placeMemo'>;
+
+export type PlaceVisit = { meetingId: string; meetingName: string; dateTime: Date; memo?: string };
+
+export type PlaceSummary = {
+  key: string;
+  name: string;
+  fullName: string;
+  region: string;
+  placeId?: string;
+  coordinates?: { lat: number; lng: number };
+  visits: PlaceVisit[];
+};
+
+export const UNKNOWN_REGION = '지역 미상';
+export const PLACE_MEMO_MAX_LENGTH = 2000;
+/** Two places this close are treated as the same spot. */
+const NEARBY_METERS = 80;
+
+export const normalizePlaceText = (value: string) => value.normalize('NFKC').toLocaleLowerCase('ko').replace(/\s+/g, ' ').trim();
+
+/** "스타벅스 강남역점, 대한민국 서울특별시 …" → "스타벅스 강남역점" */
+export function shortPlaceName(locationName: string): string {
+  const first = locationName.split(',')[0]?.trim();
+  return first || locationName.trim();
+}
+
+const PROVINCE = /^(.+(특별시|광역시|특별자치시|특별자치도|도)|서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)$/;
+const DISTRICT = /^.+(시|군|구)$/;
+
+/** Best-effort "서울특별시 강남구" from a Korean address-like place name. */
+export function regionFromLocationName(locationName: string): string {
+  const tokens = locationName.split(/[\s,]+/).filter(Boolean).filter(token => token !== '대한민국' && token !== '한국');
+  const provinceIndex = tokens.findIndex(token => PROVINCE.test(token));
+  if (provinceIndex < 0) return UNKNOWN_REGION;
+  const province = tokens[provinceIndex];
+  // Addresses read "도 시 구" or, in reversed English-style output, "구 시 도".
+  const district = [tokens[provinceIndex + 1], tokens[provinceIndex - 1]].find(token => token && DISTRICT.test(token) && !PROVINCE.test(token));
+  return district ? `${province} ${district}` : province;
+}
+
+export const meetingRegion = (meeting: Pick<Meeting, 'locationName' | 'locationRegion'>) =>
+  meeting.locationRegion?.trim() || regionFromLocationName(meeting.locationName || '');
+
+export function distanceMeters(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const rad = (degrees: number) => degrees * Math.PI / 180;
+  const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * 6_371_000 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+function samePlace(place: PlaceSummary, meeting: MeetingPlaceRecord): boolean {
+  if (place.placeId && meeting.locationPlaceId) return place.placeId === meeting.locationPlaceId;
+  if (normalizePlaceText(place.fullName) === normalizePlaceText(meeting.locationName)) return true;
+  return !!place.coordinates && !!meeting.locationCoordinates && distanceMeters(place.coordinates, meeting.locationCoordinates) <= NEARBY_METERS
+    && normalizePlaceText(place.name) === normalizePlaceText(shortPlaceName(meeting.locationName));
+}
+
+/** Groups meetings by the place they were held at, newest visit first. */
+export function groupMeetingPlaces(meetings: readonly MeetingPlaceRecord[]): PlaceSummary[] {
+  const places: PlaceSummary[] = [];
+  const sorted = [...meetings].filter(meeting => meeting.locationName?.trim())
+    .sort((a, b) => b.dateTime.getTime() - a.dateTime.getTime());
+  for (const meeting of sorted) {
+    const memo = meeting.placeMemo?.trim();
+    const visit: PlaceVisit = { meetingId: meeting.id, meetingName: meeting.name, dateTime: meeting.dateTime, ...(memo ? { memo } : {}) };
+    const existing = places.find(place => samePlace(place, meeting));
+    if (existing) {
+      existing.visits.push(visit);
+      existing.placeId ||= meeting.locationPlaceId;
+      existing.coordinates ||= meeting.locationCoordinates;
+      if (existing.region === UNKNOWN_REGION) existing.region = meetingRegion(meeting);
+      continue;
+    }
+    places.push({
+      key: meeting.locationPlaceId || `name:${normalizePlaceText(meeting.locationName)}`,
+      name: shortPlaceName(meeting.locationName),
+      fullName: meeting.locationName.trim(),
+      region: meetingRegion(meeting),
+      ...(meeting.locationPlaceId ? { placeId: meeting.locationPlaceId } : {}),
+      ...(meeting.locationCoordinates ? { coordinates: meeting.locationCoordinates } : {}),
+      visits: [visit],
+    });
+  }
+  return places;
+}
+
+/** Past places that look like what is being typed or picked, most relevant first. */
+export function findSimilarPlaces(places: readonly PlaceSummary[], input: { name?: string; placeId?: string; coordinates?: { lat: number; lng: number } }, limit = 5): PlaceSummary[] {
+  const query = normalizePlaceText(shortPlaceName(input.name || ''));
+  const scored = places.flatMap(place => {
+    if (input.placeId && place.placeId === input.placeId) return [{ place, score: 0 }];
+    const name = normalizePlaceText(place.name), full = normalizePlaceText(place.fullName);
+    if (query && (name === query || full === normalizePlaceText(input.name || ''))) return [{ place, score: 1 }];
+    if (input.coordinates && place.coordinates) {
+      const meters = distanceMeters(input.coordinates, place.coordinates);
+      if (meters <= NEARBY_METERS) return [{ place, score: 2 }];
+    }
+    if (query.length >= 1 && (name.includes(query) || full.includes(query) || (name.length >= 2 && query.includes(name)))) return [{ place, score: 3 }];
+    return [];
+  });
+  return scored.sort((a, b) => a.score - b.score || b.place.visits[0].dateTime.getTime() - a.place.visits[0].dateTime.getTime())
+    .slice(0, limit).map(entry => entry.place);
+}
+
+/** The place a meeting belongs to, if it was held at a known place. */
+export function placeForMeeting(places: readonly PlaceSummary[], meetingId: string): PlaceSummary | undefined {
+  return places.find(place => place.visits.some(visit => visit.meetingId === meetingId));
+}
+
+export type RegionGroup = { region: string; places: PlaceSummary[]; visitCount: number };
+
+/** Regions ordered by most recent visit, each with its places. */
+export function groupPlacesByRegion(places: readonly PlaceSummary[]): RegionGroup[] {
+  const regions = new Map<string, PlaceSummary[]>();
+  for (const place of places) regions.set(place.region, [...(regions.get(place.region) || []), place]);
+  const latest = (group: PlaceSummary[]) => Math.max(...group.map(place => place.visits[0].dateTime.getTime()));
+  return Array.from(regions, ([region, group]) => ({ region, places: group, visitCount: group.reduce((sum, place) => sum + place.visits.length, 0) }))
+    .sort((a, b) => (a.region === UNKNOWN_REGION ? 1 : 0) - (b.region === UNKNOWN_REGION ? 1 : 0) || latest(b.places) - latest(a.places));
+}

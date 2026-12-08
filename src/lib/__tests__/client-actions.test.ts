@@ -12,7 +12,7 @@ describe('client mutation cache invalidation', () => {
     const meeting = makeMeeting();
     vi.mocked(actions.createMeetingAction).mockResolvedValue({ success: true, meeting });
     await createMeetingAction(meeting, 'u1');
-    expect(invalidateAppData).toHaveBeenCalledWith(['meetings', 'dashboard', 'meeting-edit']);
+    expect(invalidateAppData).toHaveBeenCalledWith(['meetings', 'dashboard', 'meeting-edit', 'places']);
   });
   it('does not invalidate cached data for a rejected change', async () => {
     vi.mocked(actions.updateExpenseAction).mockResolvedValue({ success: false, error: '확정된 정산입니다.' });

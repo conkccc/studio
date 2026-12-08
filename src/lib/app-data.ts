@@ -9,6 +9,7 @@ export type AppReadResults = {
   preps: Awaited<ReturnType<typeof actions.getMeetingPrepsAction>>;
   users: { success: boolean; users: import('./types').User[]; groups: import('./types').FriendGroup[] };
   'meeting-edit': Awaited<ReturnType<typeof getMeetingEditDataAction>>;
+  places: Awaited<ReturnType<typeof actions.getPlacesAction>>;
   'prep-detail': { success: boolean; meetingPrep: import('./types').MeetingPrep | null; availabilities: import('./types').ParticipantAvailability[] };
 };
 export type AppResource = keyof AppReadResults;

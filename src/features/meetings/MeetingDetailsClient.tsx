@@ -42,6 +42,7 @@ import type { User } from '@/lib/types';
 import { calculateReserveFundBreakdown } from '@/lib/reserve-fund-settlement';
 import { isSettlementSnapshot } from '@/lib/settlement';
 import { meetingDate } from './meeting-date';
+import { MeetingPlaceMemoCard } from './MeetingPlaceMemoCard';
 
 interface MeetingDetailsClientProps {
   initialMeeting: Meeting;
@@ -629,6 +630,11 @@ export function MeetingDetailsClient({
         </CardContent>
         </details>
       </Card>
+      {!isReadOnlyShare && (
+        <MeetingPlaceMemoCard meeting={meeting} canEdit={canManageMeetingActions} currentUserId={appUser?.id}
+          onSaved={placeMemo => setMeeting(previous => ({ ...previous, placeMemo: placeMemo || undefined }))} />
+      )}
+
 
       <Tabs defaultValue="summary" className="w-full">
         <TabsList className="w-full">

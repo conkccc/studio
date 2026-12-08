@@ -8,11 +8,14 @@ import { matchesMeetingFilters, compareMeetings, type MeetingFilters } from '../
 import type { SettlementSnapshot } from '../settlement';
 import { getMeetingParticipantIds } from '../settlement';
 import { validateExpenseInput } from '../expense-schema';
+import type { MeetingPlaceRecord } from '../places';
 import type { ExpenseParticipantUpdate } from '../expense-participants';
 import { isUnresolvedParticipantName, meetingForDisplay, meetingReferenceIds, recordedParticipantName } from '../participant-names';
 
 export const MEETINGS_COLLECTION = 'meetings';
 export const EXPENSES_SUBCOLLECTION = 'expenses';
+/** Fields that never affect settlement: they may change after settlement and do not bump the revision. */
+const NON_SETTLEMENT_FIELDS = ['isShareEnabled', 'shareToken', 'shareExpiryDate', 'placeMemo'];
 export interface GetMeetingsParams extends MeetingFilters {
   limitParam?: number;
   page?: number;
@@ -136,6 +139,17 @@ export async function getMeetings(params: GetMeetingsParams = {}): Promise<GetMe
   return { ...page, availableYears };
 }
 
+/** Location fields of every meeting in scope, for the place list and suggestions. */
+export async function getMeetingPlaceRecords(params: Pick<GetMeetingsParams, 'userId' | 'userFriendGroupIds' | 'includeCreated'>): Promise<MeetingPlaceRecord[]> {
+  const scopes = queryScopes(params);
+  const snapshots = await Promise.all(scopes.map(scope => scope.orderBy('dateTime', 'desc').limit(1000)
+    .select('name', 'dateTime', 'locationName', 'locationCoordinates', 'locationPlaceId', 'locationRegion', 'placeMemo').get()));
+  const meetings = new Map(snapshots.flatMap(snapshot => collectionData<Meeting>(snapshot)).map(meeting => [meeting.id, meeting]));
+  return Array.from(meetings.values()).filter(meeting => meeting.locationName?.trim() && meeting.dateTime instanceof Date)
+    .map(({ id, name, dateTime, locationName, locationCoordinates, locationPlaceId, locationRegion, placeMemo }) =>
+      ({ id, name, dateTime, locationName, locationCoordinates, locationPlaceId, locationRegion, placeMemo }));
+}
+
 export async function getMeetingById(id: string): Promise<Meeting | undefined> {
   if (!id) return undefined;
   return documentData<Meeting>(await database().collection(MEETINGS_COLLECTION).doc(id).get());
@@ -167,7 +181,7 @@ export async function updateMeeting(id: string, updates: Partial<Omit<Meeting, '
     // Every expense write bumps the meeting revision, so a matching revision also
     // guarantees the expenses used to compute expenseUpdates are unchanged.
     if (expectedRevision !== undefined && (meeting.revision || 0) !== expectedRevision) throw new Error('모임이나 지출이 변경되었습니다. 새로고침 후 다시 수정해주세요.');
-    const contentChanged = Object.keys(updates).some(key => !['isShareEnabled', 'shareToken', 'shareExpiryDate'].includes(key));
+    const contentChanged = Object.keys(updates).some(key => !NON_SETTLEMENT_FIELDS.includes(key));
     if (meeting.isSettled && contentChanged && updates.isSettled !== false) throw new Error('정산을 다시 열어야 수정할 수 있습니다.');
     for (const expense of expenseUpdates) {
       transaction.update(ref.collection(EXPENSES_SUBCOLLECTION).doc(expense.id), cleanWrite(expense.updates, true));

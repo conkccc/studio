@@ -20,6 +20,7 @@ import { useGoogleMaps } from '@/hooks/use-google-maps';
 import { meetingSchema, type MeetingFormData } from './meeting-form-schema';
 import { SelectDate } from './MeetingDateInput';
 import { LocationSearchInput } from './MeetingLocationInput';
+import { PastPlaceSuggestions } from './PastPlaceSuggestions';
 import { MeetingReserveFundSection } from './MeetingReserveFundSection';
 import { useMeetingDraft } from './use-meeting-draft';
 import { calculateReserveFundBreakdown } from '@/lib/reserve-fund-settlement';
@@ -81,6 +82,8 @@ export function CreateMeetingForm({
       endTime: initialData.endTime ? new Date(initialData.endTime) : undefined,
       locationName: initialData.locationName,
       locationCoordinates: initialData.locationCoordinates,
+      locationPlaceId: initialData.locationPlaceId,
+      locationRegion: initialData.locationRegion,
       participantIds: initialData.participantIds || [],
       useReserveFund: initialData.useReserveFund || false,
       reserveFundCoverAll: initialData.reserveFundCoverAll || false,
@@ -99,6 +102,8 @@ export function CreateMeetingForm({
       endTime: undefined,
       locationName: '',
       locationCoordinates: undefined,
+      locationPlaceId: undefined,
+      locationRegion: undefined,
       participantIds: friends.map(f => f.id),
       useReserveFund: false,
       reserveFundCoverAll: false,
@@ -342,6 +347,8 @@ export function CreateMeetingForm({
           endTime: data.endTime,
           locationName: data.locationName || '',
           locationCoordinates: data.locationCoordinates || undefined,
+          locationPlaceId: data.locationPlaceId || undefined,
+          locationRegion: data.locationRegion || undefined,
           creatorId: currentUserId,
           groupId: resolvedGroupId,
           memo: data.memo || undefined,
@@ -364,6 +371,8 @@ export function CreateMeetingForm({
           endTime: data.endTime,
           locationName: data.locationName || '',
           locationCoordinates: data.locationCoordinates || undefined,
+          locationPlaceId: data.locationPlaceId || undefined,
+          locationRegion: data.locationRegion || undefined,
           participantIds: data.participantIds || [],
           creatorId: currentUserId,
           useReserveFund: data.useReserveFund || false,
@@ -721,6 +730,8 @@ export function CreateMeetingForm({
                     onChange={(e) => {
                       form.setValue('locationName', e.target.value, { shouldDirty: true, shouldValidate: true });
                       form.setValue('locationCoordinates', undefined, { shouldDirty: true });
+                      form.setValue('locationPlaceId', undefined, { shouldDirty: true });
+                      form.setValue('locationRegion', undefined, { shouldDirty: true });
                     }}
                     disabled={isPending || (isEditMode && initialData?.isSettled)}
                     className={cn("pl-8", (isEditMode && initialData?.isSettled) && "bg-muted/50 cursor-not-allowed")}
@@ -729,6 +740,7 @@ export function CreateMeetingForm({
             </div>
         )}
         {form.formState.errors.locationName && <p className="text-sm text-destructive mt-1">{form.formState.errors.locationName.message}</p>}
+        <PastPlaceSuggestions form={form} currentMeetingId={initialData?.id} disabled={isPending || (isEditMode && (initialData?.isSettled ?? false))} />
         {placeSearchEnabled && !isMapsLoaded && !mapsLoadError && <p role="status" className="mt-2 text-sm text-muted-foreground">장소 검색을 불러오는 중입니다.</p>}
         {mapsLoadError && <div className="mt-2 text-sm text-muted-foreground" role="alert">{mapsLoadError.message} <Button type="button" variant="ghost" size="sm" onClick={retryMaps}>다시 시도</Button></div>}
 

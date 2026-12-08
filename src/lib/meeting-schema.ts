@@ -9,6 +9,8 @@ export const meetingInputSchema = z.object({
   endTime: z.date().nullable().optional(),
   locationName: z.string().max(100).default(''),
   locationCoordinates: z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) }).optional(),
+  locationPlaceId: z.string().max(300).optional(),
+  locationRegion: z.string().max(100).optional(),
   participantIds: ids.default([]),
   groupId: z.string().default(''),
   isTemporary: z.boolean().default(false),

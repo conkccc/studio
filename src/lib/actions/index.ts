@@ -7,3 +7,4 @@ export * from './reserve-fund';
 export * from './share';
 export * from './meeting-prep';
 export * from './participant-availability';
+export * from './places';

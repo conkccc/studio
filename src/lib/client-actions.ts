@@ -28,14 +28,15 @@ async function mutate<R extends { success: boolean }>(work: () => Promise<R>, re
   return result;
 }
 
-export const createMeetingAction = (...args: Parameters<typeof actions.createMeetingAction>) => mutate(() => actions.createMeetingAction(...args), ["meetings","dashboard","meeting-edit"]);
-export const updateMeetingAction = (...args: Parameters<typeof actions.updateMeetingAction>) => mutate(() => actions.updateMeetingAction(...args), ["meetings","dashboard","meeting-edit"]);
-export const deleteMeetingAction = (...args: Parameters<typeof actions.deleteMeetingAction>) => mutate(() => actions.deleteMeetingAction(...args), ["meetings","dashboard","meeting-edit"]);
+export const createMeetingAction = (...args: Parameters<typeof actions.createMeetingAction>) => mutate(() => actions.createMeetingAction(...args), ["meetings","dashboard","meeting-edit","places"]);
+export const updateMeetingAction = (...args: Parameters<typeof actions.updateMeetingAction>) => mutate(() => actions.updateMeetingAction(...args), ["meetings","dashboard","meeting-edit","places"]);
+export const deleteMeetingAction = (...args: Parameters<typeof actions.deleteMeetingAction>) => mutate(() => actions.deleteMeetingAction(...args), ["meetings","dashboard","meeting-edit","places"]);
 export const createExpenseAction = (...args: Parameters<typeof actions.createExpenseAction>) => mutate(() => actions.createExpenseAction(...args), ["meetings","dashboard","meeting-edit"]);
 export const updateExpenseAction = (...args: Parameters<typeof actions.updateExpenseAction>) => mutate(() => actions.updateExpenseAction(...args), ["meetings","dashboard","meeting-edit"]);
 export const deleteExpenseAction = (...args: Parameters<typeof actions.deleteExpenseAction>) => mutate(() => actions.deleteExpenseAction(...args), ["meetings","dashboard","meeting-edit"]);
 export const finalizeMeetingSettlementAction = (...args: Parameters<typeof actions.finalizeMeetingSettlementAction>) => mutate(() => actions.finalizeMeetingSettlementAction(...args), ["meetings","dashboard","meeting-edit"]);
 export const reopenMeetingSettlementAction = (...args: Parameters<typeof actions.reopenMeetingSettlementAction>) => mutate(() => actions.reopenMeetingSettlementAction(...args), ["meetings","dashboard","meeting-edit"]);
+export const updateMeetingPlaceMemoAction = (...args: Parameters<typeof actions.updateMeetingPlaceMemoAction>) => mutate(() => actions.updateMeetingPlaceMemoAction(...args), ["places"]);
 export const toggleMeetingShareAction = (...args: Parameters<typeof actions.toggleMeetingShareAction>) => mutate(() => actions.toggleMeetingShareAction(...args), ["meetings","meeting-edit"]);
 export const createFriendGroupAction = (...args: Parameters<typeof actions.createFriendGroupAction>) => mutate(() => actions.createFriendGroupAction(...args), ["groups","friends","meetings","meeting-edit","dashboard","preps","prep-detail","users"]);
 export const updateFriendGroupAction = (...args: Parameters<typeof actions.updateFriendGroupAction>) => mutate(() => actions.updateFriendGroupAction(...args), ["groups","friends","meetings","meeting-edit","dashboard","preps","prep-detail","users"]);

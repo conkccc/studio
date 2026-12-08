@@ -11,6 +11,7 @@ vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@/hooks/use-google-maps', () => ({ useGoogleMaps: () => ({ isMapsLoaded: false, mapsLoadError: null, retryMaps: vi.fn() }) }));
 vi.mock('../MeetingDateInput', () => ({ SelectDate: () => null }));
 vi.mock('../MeetingLocationInput', () => ({ LocationSearchInput: () => null }));
+vi.mock('../PastPlaceSuggestions', () => ({ PastPlaceSuggestions: () => null }));
 vi.mock('../use-meeting-draft', () => ({ useMeetingDraft: () => ({ draft: null, saved: false, dismissDraft: vi.fn(), discardDraft: vi.fn(), completeDraft: vi.fn() }) }));
 // Vendor popup rendering needs a DOM; expose its controls to exercise the actual form handlers/hooks.
 vi.mock('@/components/ui/popover', () => {

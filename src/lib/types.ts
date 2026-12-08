@@ -57,6 +57,12 @@ export type Meeting = {
   locationLink?: string | null | undefined;
   locationName: string;
   locationCoordinates?: { lat: number; lng: number };
+  /** Google Places ID of the chosen place, used to match later visits. */
+  locationPlaceId?: string;
+  /** e.g. "서울특별시 강남구", from the chosen place's address. */
+  locationRegion?: string;
+  /** Notes about the place (food, getting there…), editable even after settlement. */
+  placeMemo?: string;
   creatorId: string; // User ID
   participantIds: string[]; // Friend IDs
   createdAt: Date;

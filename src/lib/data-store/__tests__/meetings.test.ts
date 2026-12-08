@@ -306,6 +306,17 @@ describe('scoped cursor queries', () => {
 });
 
 describe('authoritative meeting transactions', () => {
+  it('saves a place memo on a settled meeting without changing its revision', async () => {
+    seedMeeting({ isSettled: true, revision: 4 });
+    const saved = await updateMeeting('m1', { placeMemo: '주차 어려움' });
+    expect(saved?.placeMemo).toBe('주차 어려움');
+    expect(saved?.revision).toBe(4);
+  });
+  it('still rejects settlement-relevant edits on a settled meeting', async () => {
+    seedMeeting({ isSettled: true, revision: 4 });
+    await expect(updateMeeting('m1', { name: '변경', placeMemo: '메모' })).rejects.toThrow('정산');
+  });
+
   it('rejects a stale edit revision without mutating a meeting', async () => {
     seedMeeting({ revision: 3 });
     await expect(updateMeeting('m1', { name: '덮어쓰기' }, 2)).rejects.toThrow('변경');

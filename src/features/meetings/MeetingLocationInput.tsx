@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import type { useForm } from 'react-hook-form';
+import { useWatch, type useForm } from 'react-hook-form';
 import { MapPinIcon } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { useToast } from '@/hooks/use-toast';
@@ -13,6 +13,15 @@ interface LocationSearchInputProps {
   isMapsLoaded: boolean;
   mapsLoadError: Error | null;
   onLocationSelected: (coords: { lat: number; lng: number } | undefined, name: string) => void;
+}
+
+/** "서울특별시 강남구" from a geocoder result; undefined when the address has no Korean-style region. */
+function regionFromGeocode(result: google.maps.GeocoderResult | undefined): string | undefined {
+  const component = (type: string) => result?.address_components.find(part => part.types.includes(type))?.long_name;
+  const province = component('administrative_area_level_1');
+  const district = component('sublocality_level_1') || component('locality') || component('administrative_area_level_2');
+  const region = [province, district && district !== province ? district : undefined].filter(Boolean).join(' ');
+  return region || undefined;
 }
 
 export function LocationSearchInput({ form, isPending, isMapsLoaded, mapsLoadError, onLocationSelected }: LocationSearchInputProps) {
@@ -31,12 +40,12 @@ export function LocationSearchInput({ form, isPending, isMapsLoaded, mapsLoadErr
   const [inputFocused, setInputFocused] = useState(false);
   const selectionSequence = useRef(0);
 
+  const formLocationName = useWatch({ control: form.control, name: 'locationName' });
   useEffect(() => {
-    const formLocationName = form.getValues('locationName');
     if (formLocationName !== placesValue && !inputFocused) {
       setPlacesValue(formLocationName || '', false);
     }
-  }, [form, placesValue, setPlacesValue, inputFocused]);
+  }, [formLocationName, placesValue, setPlacesValue, inputFocused]);
 
   const handlePlaceSelect = async (suggestion: google.maps.places.AutocompletePrediction) => {
     const sequence = ++selectionSequence.current;
@@ -44,12 +53,15 @@ export function LocationSearchInput({ form, isPending, isMapsLoaded, mapsLoadErr
     clearPlacesSuggestions();
     form.setValue('locationName', suggestion.description, { shouldValidate: true });
     form.setValue('locationCoordinates', undefined, { shouldDirty: true });
+    form.setValue('locationPlaceId', suggestion.place_id || undefined, { shouldDirty: true });
+    form.setValue('locationRegion', undefined, { shouldDirty: true });
 
     try {
       const results = await getGeocode({ address: suggestion.description });
       const { lat, lng } = await getLatLng(results[0]);
       if (selectionSequence.current !== sequence) return;
       form.setValue('locationCoordinates', { lat, lng }, { shouldValidate: true });
+      form.setValue('locationRegion', regionFromGeocode(results[0]), { shouldDirty: true });
       onLocationSelected({lat, lng}, suggestion.description);
       toast({ title: "장소 선택됨", description: `${suggestion.description}` });
     } catch (error) {
@@ -73,6 +85,8 @@ export function LocationSearchInput({ form, isPending, isMapsLoaded, mapsLoadErr
             setPlacesValue(e.target.value);
             form.setValue('locationName', e.target.value, { shouldDirty: true, shouldValidate: true });
             form.setValue('locationCoordinates', undefined, { shouldDirty: true });
+            form.setValue('locationPlaceId', undefined, { shouldDirty: true });
+            form.setValue('locationRegion', undefined, { shouldDirty: true });
              if (!e.target.value) {
                 form.setValue('locationCoordinates', undefined, { shouldValidate: true });
                 onLocationSelected(undefined, '');

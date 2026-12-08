@@ -24,6 +24,8 @@ export default async function SharedMeetingPage({ params }: { params: Promise<{ 
   const [expenses, creator] = await Promise.all([getExpensesByMeetingId(meeting.id), getUserById(meeting.creatorId)]);
   const friends = await getMeetingFriends(meeting, expenses);
   return <MeetingDetailsClient initialMeeting={{ ...meetingForDisplay(meeting, friends), creatorId: 'shared', creatorName: meeting.creatorName || creator?.name || '사용자', shareToken: null,
+    // Place notes are for the group, not for whoever holds the share link.
+    placeMemo: undefined,
     participantSnapshot: meeting.participantSnapshot?.map(person => ({ id: person.id, name: person.name })),
     settlementSnapshot: meeting.settlementSnapshot ? { ...meeting.settlementSnapshot,
       participants: meeting.settlementSnapshot.participants.map(person => ({ ...person, description: '' })) } : undefined }}

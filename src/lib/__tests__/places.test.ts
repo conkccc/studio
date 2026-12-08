@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import { findSimilarPlaces, groupMeetingPlaces, groupPlacesByRegion, placeForMeeting, regionFromLocationName, shortPlaceName, UNKNOWN_REGION, type MeetingPlaceRecord } from '../places';
+
+const record = (id: string, date: string, locationName: string, extra: Partial<MeetingPlaceRecord> = {}): MeetingPlaceRecord =>
+  ({ id, name: `모임 ${id}`, dateTime: new Date(date), locationName, ...extra });
+
+describe('place names and regions', () => {
+  it('shortens a Google description to the place name', () => {
+    expect(shortPlaceName('스타벅스 강남역점, 대한민국 서울특별시 강남구 강남대로 396')).toBe('스타벅스 강남역점');
+  });
+  it('reads the region from Korean addresses in either order', () => {
+    expect(regionFromLocationName('대한민국 서울특별시 강남구 테헤란로 1')).toBe('서울특별시 강남구');
+    expect(regionFromLocationName('해운대 해수욕장, 해운대구 부산광역시 대한민국')).toBe('부산광역시 해운대구');
+    expect(regionFromLocationName('제주특별자치도 서귀포시 중문관광로')).toBe('제주특별자치도 서귀포시');
+    expect(regionFromLocationName('우리집')).toBe(UNKNOWN_REGION);
+  });
+});
+
+describe('grouping visits by place', () => {
+  const meetings = [
+    record('a', '2026-01-01', '고기집, 대한민국 서울특별시 마포구', { locationPlaceId: 'p1', placeMemo: '고기 질김' }),
+    record('b', '2026-06-01', '고기집 본점', { locationPlaceId: 'p1', locationRegion: '서울특별시 마포구', placeMemo: '  ' }),
+    record('c', '2026-03-01', '카페 A', { locationCoordinates: { lat: 37.5, lng: 127 } }),
+    record('d', '2026-04-01', '카페 A', { locationCoordinates: { lat: 37.5001, lng: 127 }, placeMemo: '주차 불가' }),
+    record('e', '2026-05-01', '  '),
+  ];
+  const places = groupMeetingPlaces(meetings);
+
+  it('merges visits to the same Google place and the same named spot, newest first', () => {
+    expect(places).toHaveLength(2);
+    const meat = places.find(place => place.placeId === 'p1')!;
+    expect(meat.visits.map(visit => visit.meetingId)).toEqual(['b', 'a']);
+    expect(meat.visits[0].memo).toBeUndefined();
+    expect(meat.region).toBe('서울특별시 마포구');
+    expect(places.find(place => place.name === '카페 A')!.visits).toHaveLength(2);
+  });
+  it('skips meetings without a location', () => {
+    expect(placeForMeeting(places, 'e')).toBeUndefined();
+    expect(placeForMeeting(places, 'd')?.name).toBe('카페 A');
+  });
+  it('suggests places by Google ID, name, or partial text', () => {
+    expect(findSimilarPlaces(places, { placeId: 'p1' })[0].placeId).toBe('p1');
+    expect(findSimilarPlaces(places, { name: '카페' }).map(place => place.name)).toEqual(['카페 A']);
+    expect(findSimilarPlaces(places, { name: '고기' })[0].placeId).toBe('p1');
+    expect(findSimilarPlaces(places, { name: '없는곳' })).toEqual([]);
+  });
+  it('groups places by region and keeps unknown regions last', () => {
+    const regions = groupPlacesByRegion(places);
+    expect(regions.map(group => group.region)).toEqual(['서울특별시 마포구', UNKNOWN_REGION]);
+    expect(regions[0].visitCount).toBe(2);
+  });
+});
