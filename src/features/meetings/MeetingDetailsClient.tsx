@@ -463,6 +463,7 @@ export function MeetingDetailsClient({
                     <Copy className="h-4 w-4" />
                   </Button>
                 </div>
+                {meeting.locationAddress && <p className="mt-1 text-xs text-muted-foreground">{meeting.locationAddress}</p>}
                 {meeting.locationCoordinates && (
                   <div className="flex gap-2 mt-2">
                     <Button
@@ -480,7 +481,7 @@ export function MeetingDetailsClient({
                       size="sm"
                       className="sm:w-auto"
                       onClick={() => {
-                        const url = `https://www.google.com/maps/search/?api=1&query=${meeting.locationName}`;
+                        const url = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([meeting.locationName, meeting.locationAddress].filter(Boolean).join(' '))}`;
                         window.open(url, '_blank', 'noopener,noreferrer');
                       }}
                     >

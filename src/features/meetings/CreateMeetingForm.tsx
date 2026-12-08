@@ -717,7 +717,7 @@ export function CreateMeetingForm({
       )}
 
       <div className="space-y-2">
-        <Label htmlFor="locationNameInput" className={cn((isEditMode && initialData?.isSettled) && "text-muted-foreground")}>장소</Label>
+        <Label htmlFor="locationNameInput" className={cn((isEditMode && initialData?.isSettled) && "text-muted-foreground")}>장소 이름</Label>
         {isMapsLoaded && !mapsLoadError ? (
           <LocationSearchInput
             form={form}
@@ -745,8 +745,8 @@ export function CreateMeetingForm({
             </div>
         )}
         {form.formState.errors.locationName && <p className="text-sm text-destructive mt-1">{form.formState.errors.locationName.message}</p>}
-        <div className="relative flex items-center">
-          <Label htmlFor="locationAddressInput" className="sr-only">주소</Label>
+        <div className="space-y-1 pt-1">
+          <Label htmlFor="locationAddressInput" className={cn("text-sm", (isEditMode && initialData?.isSettled) && "text-muted-foreground")}>주소 <span className="font-normal text-muted-foreground">(선택)</span></Label>
           <Input id="locationAddressInput" value={watchLocationAddress || ''} maxLength={200}
             onChange={event => {
               form.setValue('locationAddress', event.target.value, { shouldDirty: true, shouldValidate: true });
@@ -755,7 +755,7 @@ export function CreateMeetingForm({
             }}
             disabled={isPending || (isEditMode && initialData?.isSettled)}
             className={cn("text-sm", (isEditMode && initialData?.isSettled) && "bg-muted/50 cursor-not-allowed")}
-            placeholder="주소 (선택) · 장소를 검색해 고르면 자동으로 채워집니다" />
+            placeholder="장소를 검색해 고르면 자동으로 채워집니다" />
         </div>
         {form.formState.errors.locationAddress && <p className="text-sm text-destructive mt-1">{form.formState.errors.locationAddress.message}</p>}
         <PastPlaceSuggestions form={form} currentMeetingId={initialData?.id} disabled={isPending || (isEditMode && (initialData?.isSettled ?? false))} />

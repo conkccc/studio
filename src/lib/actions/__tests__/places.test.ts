@@ -51,6 +51,14 @@ describe('place list', () => {
     expect(getMeetingPlaceRecords).toHaveBeenCalledWith({ userId: user.id, includeCreated: true, userFriendGroupIds: ['g1'] });
     expect(result.places[0].visits[0].memo).toBe('조용함');
   });
+  it('marks visits of meetings the user created as editable', async () => {
+    vi.mocked(getMeetingPlaceRecords).mockResolvedValue([
+      { id: 'mine', name: '모임', creatorId: user.id, dateTime: new Date('2026-01-01'), locationName: '카페' },
+      { id: 'theirs', name: '모임', creatorId: 'other', dateTime: new Date('2026-02-01'), locationName: '카페' },
+    ]);
+    const visits = (await getPlacesAction()).places[0].visits;
+    expect(Object.fromEntries(visits.map(visit => [visit.meetingId, !!visit.canEdit]))).toEqual({ mine: true, theirs: false });
+  });
   it('returns nothing when the session is missing', async () => {
     vi.mocked(ensureUserPermission).mockResolvedValue({ success: false, error: '로그인 필요' });
     expect((await getPlacesAction()).success).toBe(false);
@@ -64,6 +72,11 @@ describe('place address and region', () => {
     const result = await updatePlaceLocationAction(['mine', 'theirs'], ' 서울 마포구 와우산로 21 ', '서울특별시 마포구');
     expect(result).toEqual({ success: true, updated: 1, skipped: 1 });
     expect(updateMeetingsLocation).toHaveBeenCalledWith(['mine'], { locationAddress: '서울 마포구 와우산로 21', locationRegion: '서울 마포구' });
+  });
+  it('renames every changeable visit when a place name is given', async () => {
+    vi.mocked(getMeetingsByIds).mockResolvedValue([makeMeeting({ id: 'mine', creatorId: user.id })]);
+    await updatePlaceLocationAction(['mine'], '서울 강남구 강남대로 396', '', ' 스타벅스 강남역점 ');
+    expect(updateMeetingsLocation).toHaveBeenCalledWith(['mine'], { locationName: '스타벅스 강남역점', locationAddress: '서울 강남구 강남대로 396', locationRegion: undefined });
   });
   it('clears the saved region when it is emptied so it follows the address', async () => {
     vi.mocked(getMeetingsByIds).mockResolvedValue([makeMeeting({ id: 'mine', creatorId: user.id })]);

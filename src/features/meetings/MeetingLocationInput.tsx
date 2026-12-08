@@ -49,29 +49,33 @@ export function LocationSearchInput({ form, isPending, isMapsLoaded, mapsLoadErr
 
   const handlePlaceSelect = async (suggestion: google.maps.places.AutocompletePrediction) => {
     const sequence = ++selectionSequence.current;
-    setPlacesValue(suggestion.description, false);
+    // Keep the place's own name apart from its address: "스타벅스 강남역점" / "서울 강남구 강남대로 396".
+    const placeName = (suggestion.structured_formatting?.main_text || suggestion.description).trim().slice(0, 100);
+    const roughAddress = suggestion.structured_formatting?.secondary_text?.replace(/^대한민국\s*/, '').trim();
+    setPlacesValue(placeName, false);
     clearPlacesSuggestions();
-    form.setValue('locationName', suggestion.description, { shouldValidate: true });
+    form.setValue('locationName', placeName, { shouldValidate: true });
+    form.setValue('locationAddress', roughAddress?.slice(0, 200) || '', { shouldDirty: true, shouldValidate: true });
     form.setValue('locationCoordinates', undefined, { shouldDirty: true });
     form.setValue('locationPlaceId', suggestion.place_id || undefined, { shouldDirty: true });
     form.setValue('locationRegion', undefined, { shouldDirty: true });
 
     try {
-      const results = await getGeocode({ address: suggestion.description });
+      const results = await getGeocode(suggestion.place_id ? { placeId: suggestion.place_id } : { address: suggestion.description });
       const { lat, lng } = await getLatLng(results[0]);
       if (selectionSequence.current !== sequence) return;
       form.setValue('locationCoordinates', { lat, lng }, { shouldValidate: true });
       form.setValue('locationRegion', regionFromGeocode(results[0]), { shouldDirty: true });
       const address = results[0]?.formatted_address?.replace(/^대한민국\s*/, '').trim();
       if (address) form.setValue('locationAddress', address.slice(0, 200), { shouldDirty: true, shouldValidate: true });
-      onLocationSelected({lat, lng}, suggestion.description);
-      toast({ title: "장소 선택됨", description: `${suggestion.description}` });
+      onLocationSelected({lat, lng}, placeName);
+      toast({ title: "장소 선택됨", description: placeName });
     } catch (error) {
       if (selectionSequence.current !== sequence) return;
       console.error("Error getting coordinates for selected place: ", error);
       toast({ title: "오류", description: "장소의 좌표를 가져오는 데 실패했습니다.", variant: "destructive" });
       form.setValue('locationCoordinates', undefined, { shouldValidate: true });
-      onLocationSelected(undefined, suggestion.description);
+      onLocationSelected(undefined, placeName);
     }
   };
 
@@ -100,7 +104,7 @@ export function LocationSearchInput({ form, isPending, isMapsLoaded, mapsLoadErr
           }}
           disabled={!ready || isPending}
           className="pl-8"
-          placeholder={!isMapsLoaded ? "지도 API 로딩 중..." : mapsLoadError ? `지도 API 로드 실패: ${mapsLoadError.message.substring(0,30)}...` : "장소 검색..."}
+          placeholder={!isMapsLoaded ? "지도 API 로딩 중..." : mapsLoadError ? `지도 API 로드 실패: ${mapsLoadError.message.substring(0,30)}...` : "장소 이름 검색..."}
           autoComplete="off"
         />
       </div>

@@ -6,14 +6,15 @@ import { format } from 'date-fns';
 import { ko } from 'date-fns/locale';
 import { Loader2, MapPin, Pencil, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useAppData } from '@/hooks/use-app-data';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
-import { setPlaceMergeAction, updatePlaceLocationAction } from '@/lib/client-actions';
-import { groupPlacesByRegion, normalizePlaceText, PLACE_ADDRESS_MAX_LENGTH, PLACE_REGION_MAX_LENGTH, regionFromLocationName, UNKNOWN_REGION, type PlaceSummary } from '@/lib/places';
+import { setPlaceMergeAction, updateMeetingPlaceMemoAction, updatePlaceLocationAction } from '@/lib/client-actions';
+import { groupPlacesByRegion, normalizePlaceText, PLACE_ADDRESS_MAX_LENGTH, PLACE_MEMO_MAX_LENGTH, PLACE_REGION_MAX_LENGTH, regionFromLocationName, UNKNOWN_REGION, type PlaceSummary, type PlaceVisit } from '@/lib/places';
 
 const matches = (place: PlaceSummary, query: string) => !query || [place.name, place.fullName, place.region, place.address || '', ...place.visits.flatMap(visit => [visit.meetingName, visit.memo || ''])]
   .some(text => normalizePlaceText(text).includes(query));
@@ -57,6 +58,7 @@ function PlaceMergeSection({ place, allPlaces, onDone }: { place: PlaceSummary; 
 
 function PlaceLocationEditor({ place, allPlaces, onDone }: { place: PlaceSummary; allPlaces: PlaceSummary[]; onDone: () => void }) {
   const { toast } = useToast();
+  const [name, setName] = useState(place.name);
   const [address, setAddress] = useState(place.address || '');
   const [region, setRegion] = useState(place.region === UNKNOWN_REGION ? '' : place.region);
   const [saving, setSaving] = useState(false);
@@ -64,7 +66,7 @@ function PlaceLocationEditor({ place, allPlaces, onDone }: { place: PlaceSummary
   const save = async () => {
     setSaving(true);
     try {
-      const result = await updatePlaceLocationAction(place.visits.map(visit => visit.meetingId), address, region);
+      const result = await updatePlaceLocationAction(place.visits.map(visit => visit.meetingId), address, region, name);
       if (!result.success) { toast({ title: '저장 실패', description: result.error, variant: 'destructive' }); return; }
       toast({ title: '장소 정보를 저장했습니다.', description: result.skipped ? `수정 권한이 없는 모임 ${result.skipped}건은 바뀌지 않았습니다.` : undefined });
       onDone();
@@ -72,6 +74,11 @@ function PlaceLocationEditor({ place, allPlaces, onDone }: { place: PlaceSummary
   };
   return (
     <form className="mt-3 space-y-3 rounded-md bg-muted/40 p-3" onSubmit={event => { event.preventDefault(); void save(); }}>
+      <div className="space-y-1">
+        <Label htmlFor={`name-${place.key}`} className="text-xs">장소 이름</Label>
+        <Input id={`name-${place.key}`} value={name} onChange={event => setName(event.target.value)} maxLength={100}
+          placeholder="예: 스타벅스 강남역점" disabled={saving} />
+      </div>
       <div className="space-y-1">
         <Label htmlFor={`address-${place.key}`} className="text-xs">주소</Label>
         <Input id={`address-${place.key}`} value={address} onChange={event => setAddress(event.target.value)} maxLength={PLACE_ADDRESS_MAX_LENGTH}
@@ -81,7 +88,7 @@ function PlaceLocationEditor({ place, allPlaces, onDone }: { place: PlaceSummary
         <Label htmlFor={`region-${place.key}`} className="text-xs">지역</Label>
         <Input id={`region-${place.key}`} value={region} onChange={event => setRegion(event.target.value)} maxLength={PLACE_REGION_MAX_LENGTH}
           placeholder={fromAddress !== UNKNOWN_REGION ? `비우면 주소에서: ${fromAddress}` : '예: 서울 마포구'} disabled={saving} />
-        <p className="text-xs text-muted-foreground">비워두면 주소로 지역을 정합니다. 이 장소의 방문 {place.visits.length}건에 함께 적용됩니다.</p>
+        <p className="text-xs text-muted-foreground">비워두면 주소로 지역을 정합니다. 이름·주소·지역은 이 장소의 방문 {place.visits.length}건에 함께 적용됩니다.</p>
       </div>
       <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" size="sm" onClick={onDone} disabled={saving}>취소</Button>
@@ -89,6 +96,62 @@ function PlaceLocationEditor({ place, allPlaces, onDone }: { place: PlaceSummary
       </div>
       <PlaceMergeSection place={place} allPlaces={allPlaces} onDone={onDone} />
     </form>
+  );
+}
+
+function VisitMemoEditor({ visit, onDone }: { visit: PlaceVisit; onDone: () => void }) {
+  const { toast } = useToast();
+  const [draft, setDraft] = useState(visit.memo || '');
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    setSaving(true);
+    try {
+      const result = await updateMeetingPlaceMemoAction(visit.meetingId, draft);
+      if (!result.success) { toast({ title: '저장 실패', description: result.error, variant: 'destructive' }); return; }
+      toast({ title: '장소 메모를 저장했습니다.' });
+      onDone();
+    } finally { setSaving(false); }
+  };
+  return (
+    <div className="mt-1.5 space-y-2">
+      <Textarea value={draft} onChange={event => setDraft(event.target.value)} maxLength={PLACE_MEMO_MAX_LENGTH} rows={3} autoFocus
+        aria-label={`${visit.meetingName} 장소 메모`} placeholder="예: 김치찌개는 짰음, 역 3번 출구에서 도보 5분" disabled={saving} />
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="ghost" size="sm" onClick={onDone} disabled={saving}>취소</Button>
+        <Button type="button" size="sm" onClick={() => void save()} disabled={saving || draft.trim() === (visit.memo || '').trim()}>
+          {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}메모 저장
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** One visit: its date and meeting, its memo, and an inline memo editor for meetings the viewer may change. */
+function VisitItem({ visit, compact }: { visit: PlaceVisit; compact?: boolean }) {
+  const [editing, setEditing] = useState(false);
+  return (
+    <li className={compact ? 'text-sm' : 'rounded bg-muted/50 px-2.5 py-1.5 text-sm'}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          {compact ? (
+            <Link href={`/meetings/${visit.meetingId}`} className="underline-offset-2 hover:underline">
+              {format(visit.dateTime, 'yyyy년 M월 d일', { locale: ko })} · {visit.meetingName}
+            </Link>
+          ) : (
+            <>
+              <span className="mr-2 text-xs text-muted-foreground">{format(visit.dateTime, 'yy.M.d', { locale: ko })}</span>
+              {!editing && <span className="whitespace-pre-wrap break-words">{visit.memo}</span>}
+            </>
+          )}
+        </div>
+        {visit.canEdit && !editing && (
+          <Button type="button" variant="ghost" size="sm" className="h-6 shrink-0 px-2 text-xs" onClick={() => setEditing(true)}>
+            {visit.memo ? '수정' : '메모 추가'}
+          </Button>
+        )}
+      </div>
+      {editing && <VisitMemoEditor visit={visit} onDone={() => setEditing(false)} />}
+    </li>
   );
 }
 
@@ -113,24 +176,15 @@ function PlaceRow({ place, allPlaces, canEdit }: { place: PlaceSummary; allPlace
       {editing && <PlaceLocationEditor place={place} allPlaces={allPlaces} onDone={() => setEditing(false)} />}
       {memos.length > 0 && (
         <ul className="mt-2 space-y-1.5">
-          {memos.map(visit => (
-            <li key={visit.meetingId} className="rounded bg-muted/50 px-2.5 py-1.5 text-sm">
-              <span className="mr-2 text-xs text-muted-foreground">{format(visit.dateTime, 'yy.M.d', { locale: ko })}</span>
-              <span className="whitespace-pre-wrap break-words">{visit.memo}</span>
-            </li>
-          ))}
+          {memos.map(visit => <VisitItem key={visit.meetingId} visit={visit} />)}
         </ul>
       )}
       <details className="mt-2 text-sm">
-        <summary className="cursor-pointer text-xs text-muted-foreground">방문한 모임 보기</summary>
+        <summary className="cursor-pointer text-xs text-muted-foreground">
+          방문한 모임 보기{place.visits.some(visit => visit.canEdit && !visit.memo) ? ' · 메모 추가' : ''}
+        </summary>
         <ul className="mt-1.5 space-y-1">
-          {place.visits.map(visit => (
-            <li key={visit.meetingId}>
-              <Link href={`/meetings/${visit.meetingId}`} className="underline-offset-2 hover:underline">
-                {format(visit.dateTime, 'yyyy년 M월 d일', { locale: ko })} · {visit.meetingName}
-              </Link>
-            </li>
-          ))}
+          {place.visits.map(visit => <VisitItem key={visit.meetingId} visit={visit} compact />)}
         </ul>
       </details>
     </li>

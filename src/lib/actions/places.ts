@@ -20,7 +20,7 @@ export async function getPlacesAction(): Promise<{ success: boolean; error?: str
       includeCreated: user.role !== 'viewer',
       userFriendGroupIds: user.role === 'admin' ? undefined : await accessibleGroupIds(user),
     });
-    return { success: true, places: groupMeetingPlaces(records) };
+    return { success: true, places: groupMeetingPlaces(records, record => !!record.creatorId && canManageMeeting(user, { creatorId: record.creatorId })) };
   } catch (error) { return { success: false, error: errorText(error, '방문 장소를 불러오지 못했습니다.'), places: [] }; }
 }
 
@@ -42,6 +42,7 @@ export async function updateMeetingPlaceMemoAction(meetingId: string, memo: stri
 
 const locationInput = z.object({
   meetingIds: z.array(z.string().min(1).max(128).refine(id => !id.includes('/'))).min(1).max(500),
+  name: z.string().trim().max(100, '장소 이름은 100자 이내여야 합니다.').optional(),
   address: z.string().trim().max(PLACE_ADDRESS_MAX_LENGTH, `주소는 ${PLACE_ADDRESS_MAX_LENGTH}자 이내여야 합니다.`),
   region: z.string().trim().max(PLACE_REGION_MAX_LENGTH, `지역은 ${PLACE_REGION_MAX_LENGTH}자 이내여야 합니다.`),
 });
@@ -51,9 +52,9 @@ const locationInput = z.object({
  * user may change are updated; the rest are reported as skipped. An empty
  * region lets the region follow the address again.
  */
-export async function updatePlaceLocationAction(meetingIds: string[], address: string, region: string) {
+export async function updatePlaceLocationAction(meetingIds: string[], address: string, region: string, name?: string) {
   try {
-    const parsed = locationInput.safeParse({ meetingIds, address, region });
+    const parsed = locationInput.safeParse({ meetingIds, address, region, name });
     if (!parsed.success) return { success: false, error: parsed.error.issues[0].message, updated: 0, skipped: 0 };
     const permission = await ensureUserPermission(undefined, { requiredRole: ['user', 'admin'] });
     if (!permission.success || !permission.user) return { success: false, error: permission.error, updated: 0, skipped: 0 };
@@ -63,6 +64,8 @@ export async function updatePlaceLocationAction(meetingIds: string[], address: s
     const skipped = new Set(parsed.data.meetingIds).size - editable.length;
     if (!editable.length) return { success: false, error: '이 장소의 모임을 수정할 권한이 없습니다.', updated: 0, skipped };
     await updateMeetingsLocation(editable, {
+      // An empty name keeps each meeting's own name.
+      ...(parsed.data.name ? { locationName: parsed.data.name } : {}),
       locationAddress: parsed.data.address || undefined,
       locationRegion: canonicalRegion(parsed.data.region) || undefined,
     });

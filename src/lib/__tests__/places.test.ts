@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canonicalRegion, findSimilarPlaces, meetingRegion, groupMeetingPlaces, groupPlacesByRegion, placeForMeeting, regionFromLocationName, shortPlaceName, UNKNOWN_REGION, type MeetingPlaceRecord } from '../places';
+import { canonicalRegion, findSimilarPlaces, meetingRegion, splitLocationName, groupMeetingPlaces, groupPlacesByRegion, placeForMeeting, regionFromLocationName, shortPlaceName, UNKNOWN_REGION, type MeetingPlaceRecord } from '../places';
 
 const record = (id: string, date: string, locationName: string, extra: Partial<MeetingPlaceRecord> = {}): MeetingPlaceRecord =>
   ({ id, name: `모임 ${id}`, dateTime: new Date(date), locationName, ...extra });
@@ -86,5 +86,31 @@ describe('deciding two visits were at the same place', () => {
   });
   it('keeps two different hand merges apart', () => {
     expect(group(record('a', '2026-01-01', '카페', { placeKey: 'merge:x' }), record('b', '2026-02-01', '카페', { placeKey: 'merge:y' }))).toHaveLength(2);
+  });
+});
+
+describe('separating a place name from its address', () => {
+  it('splits Google descriptions that start with the address', () => {
+    expect(splitLocationName('대한민국 서울특별시 강남구 역삼동 스타벅스 강남역점')).toEqual({ name: '스타벅스 강남역점', address: '서울특별시 강남구 역삼동' });
+    expect(splitLocationName('서울 마포구 와우산로 21 홍대 카페')).toEqual({ name: '홍대 카페', address: '서울 마포구 와우산로 21' });
+  });
+  it('splits descriptions that put the name first', () => {
+    expect(splitLocationName('스타벅스 강남역점, 대한민국 서울특별시 강남구')).toEqual({ name: '스타벅스 강남역점', address: '서울특별시 강남구' });
+  });
+  it('leaves hand-typed names alone', () => {
+    expect(splitLocationName('을지로 골뱅이')).toEqual({ name: '을지로 골뱅이' });
+    expect(splitLocationName('우리집')).toEqual({ name: '우리집' });
+  });
+  it('keeps a pure address as the name rather than leaving it empty', () => {
+    expect(splitLocationName('대한민국 서울특별시 강남구')).toEqual({ name: '서울특별시 강남구' });
+  });
+  it('shows the parsed name and address on the place list', () => {
+    const [place] = groupMeetingPlaces([record('a', '2026-01-01', '대한민국 서울특별시 강남구 역삼동 스타벅스 강남역점')]);
+    expect(place).toMatchObject({ name: '스타벅스 강남역점', address: '서울특별시 강남구 역삼동', region: '서울 강남구' });
+  });
+  it('marks only the visits the viewer may change as editable', () => {
+    const [place] = groupMeetingPlaces([record('a', '2026-01-01', '카페', { creatorId: 'me' }), record('b', '2026-02-01', '카페', { creatorId: 'other' })],
+      meeting => meeting.creatorId === 'me');
+    expect(place.visits.map(visit => [visit.meetingId, !!visit.canEdit])).toEqual([['b', false], ['a', true]]);
   });
 });

@@ -1,9 +1,9 @@
 import type { Meeting } from './types';
 
 /** Location fields of a meeting, as read for the place list. */
-export type MeetingPlaceRecord = Pick<Meeting, 'id' | 'name' | 'dateTime' | 'locationName' | 'locationCoordinates' | 'locationPlaceId' | 'locationRegion' | 'locationAddress' | 'placeKey' | 'placeMemo'>;
+export type MeetingPlaceRecord = Pick<Meeting, 'id' | 'name' | 'dateTime' | 'locationName' | 'locationCoordinates' | 'locationPlaceId' | 'locationRegion' | 'locationAddress' | 'placeKey' | 'placeMemo'> & { creatorId?: string };
 
-export type PlaceVisit = { meetingId: string; meetingName: string; dateTime: Date; memo?: string };
+export type PlaceVisit = { meetingId: string; meetingName: string; dateTime: Date; memo?: string; /** The viewer may change this meeting. */ canEdit?: boolean };
 
 export type PlaceSummary = {
   key: string;
@@ -27,11 +27,32 @@ const NEARBY_METERS = 80;
 
 export const normalizePlaceText = (value: string) => value.normalize('NFKC').toLocaleLowerCase('ko').replace(/\s+/g, ' ').trim();
 
-/** "스타벅스 강남역점, 대한민국 서울특별시 …" → "스타벅스 강남역점" */
-export function shortPlaceName(locationName: string): string {
-  const first = locationName.split(',')[0]?.trim();
-  return first || locationName.trim();
+const ADDRESS_TOKEN = /^(대한민국|.+(특별시|광역시|특별자치시|특별자치도|도|시|군|구|동|읍|면|리|가|로|길|번길)|\d+(-\d+)?(번지|층)?|지하|B\d+)$/;
+
+/**
+ * Splits an older location name that holds both address and name:
+ * "스타벅스 강남역점, 대한민국 서울특별시 강남구" or "대한민국 서울특별시 강남구 역삼동 스타벅스".
+ * Names typed by hand, such as "을지로 골뱅이", are left alone.
+ */
+export function splitLocationName(locationName: string): { name: string; address?: string } {
+  const text = locationName.trim();
+  const comma = text.indexOf(',');
+  if (comma > 0) {
+    const address = text.slice(comma + 1).replace(/^\s*대한민국\s*/, '').trim();
+    return { name: text.slice(0, comma).trim(), ...(address ? { address } : {}) };
+  }
+  const tokens = text.split(/\s+/).filter(Boolean);
+  const startsAsAddress = tokens[0] === '대한민국' || (tokens.length > 1 && PROVINCE.test(tokens[0]));
+  if (!startsAsAddress) return { name: text };
+  let split = 0;
+  while (split < tokens.length && (ADDRESS_TOKEN.test(tokens[split]) || PROVINCE.test(tokens[split]))) split++;
+  const addressTokens = tokens.slice(0, split).filter(token => token !== '대한민국');
+  if (split >= tokens.length) return { name: addressTokens.join(' ') || text };
+  return { name: tokens.slice(split).join(' '), ...(addressTokens.length ? { address: addressTokens.join(' ') } : {}) };
 }
+
+/** The place's own name, without an address that older entries carried along. */
+export const shortPlaceName = (locationName: string) => splitLocationName(locationName).name;
 
 const PROVINCE = /^(.+(특별시|광역시|특별자치시|특별자치도|도)|서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)$/;
 const DISTRICT = /^.+(시|군|구)$/;
@@ -104,13 +125,14 @@ function samePlace(members: readonly MeetingPlaceRecord[], meeting: MeetingPlace
 }
 
 /** Groups meetings by the place they were held at, newest visit first. */
-export function groupMeetingPlaces(meetings: readonly MeetingPlaceRecord[]): PlaceSummary[] {
+export function groupMeetingPlaces(meetings: readonly MeetingPlaceRecord[], canEdit?: (meeting: MeetingPlaceRecord) => boolean): PlaceSummary[] {
   const groups: { place: PlaceSummary; members: MeetingPlaceRecord[] }[] = [];
   const sorted = [...meetings].filter(meeting => meeting.locationName?.trim())
     .sort((a, b) => b.dateTime.getTime() - a.dateTime.getTime());
   for (const meeting of sorted) {
     const memo = meeting.placeMemo?.trim();
-    const visit: PlaceVisit = { meetingId: meeting.id, meetingName: meeting.name, dateTime: meeting.dateTime, ...(memo ? { memo } : {}) };
+    const visit: PlaceVisit = { meetingId: meeting.id, meetingName: meeting.name, dateTime: meeting.dateTime, ...(memo ? { memo } : {}),
+      ...(canEdit?.(meeting) ? { canEdit: true } : {}) };
     const existing = groups.find(group => samePlace(group.members, meeting));
     if (existing) {
       const place = existing.place;
@@ -118,7 +140,7 @@ export function groupMeetingPlaces(meetings: readonly MeetingPlaceRecord[]): Pla
       place.visits.push(visit);
       place.placeId ||= meeting.locationPlaceId;
       place.coordinates ||= meeting.locationCoordinates;
-      place.address ||= meeting.locationAddress?.trim() || undefined;
+      place.address ||= meeting.locationAddress?.trim() || splitLocationName(meeting.locationName).address;
       if (place.region === UNKNOWN_REGION) place.region = meetingRegion(meeting);
       if (meeting.placeKey && !place.merged) { place.key = meeting.placeKey; place.merged = true; }
       continue;
@@ -128,7 +150,8 @@ export function groupMeetingPlaces(meetings: readonly MeetingPlaceRecord[]): Pla
       name: shortPlaceName(meeting.locationName),
       fullName: meeting.locationName.trim(),
       region: meetingRegion(meeting),
-      ...(meeting.locationAddress?.trim() ? { address: meeting.locationAddress.trim() } : {}),
+      ...((meeting.locationAddress?.trim() || splitLocationName(meeting.locationName).address)
+        ? { address: meeting.locationAddress?.trim() || splitLocationName(meeting.locationName).address } : {}),
       ...(meeting.locationPlaceId ? { placeId: meeting.locationPlaceId } : {}),
       ...(meeting.locationCoordinates ? { coordinates: meeting.locationCoordinates } : {}),
       ...(meeting.placeKey ? { merged: true } : {}),
